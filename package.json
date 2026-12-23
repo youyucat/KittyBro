@@ -22,8 +22,8 @@
     "typecheck": "tsc --noEmit",
     "engine:build": "cargo build --release --manifest-path native/ea-engine/Cargo.toml",
     "prepare:dist": "npm run engine:build && npm run build",
-    "dist:dir": "npm run build && electron-builder --win dir --x64",
-    "dist": "npm run build && electron-builder --win nsis --x64"
+    "dist:dir": "npm run build && electron-builder --win dir --x64 --publish never",
+    "dist": "npm run build && electron-builder --win nsis --x64 --publish never"
   },
   "dependencies": {
     "react": "^18.3.1",

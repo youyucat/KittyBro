@@ -31,7 +31,7 @@ jobs:
         run: npm run engine:build
 
       - name: Build Windows installer
-        run: npm run dist
+        run: npm run build && npx electron-builder --win nsis --x64 --publish never --config.electronDist=node_modules/electron/dist
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
 
