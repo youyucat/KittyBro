@@ -1,0 +1,52 @@
+name: Bug report / 问题反馈
+description: 报告 KittyBro 使用中遇到的问题
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈！提交前请确认：**不要粘贴 API Key / GitHub Token / 私密路径**。安全问题请按 SECURITY.md 私下上报。
+  - type: input
+    id: version
+    attributes:
+      label: KittyBro 版本
+      placeholder: v0.1.0-beta.1
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows 版本
+      placeholder: Windows 11 23H2 x64
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: 使用的模型 / 服务商
+      placeholder: 如 OpenCode Go / DeepSeek-V4.1-Flash，本地 Ollama 等
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      placeholder: 1. 打开… 2. 点击… 3. 出现…
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期望结果
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: 实际结果 / 报错信息
+      description: 可附截图或日志（请脱敏）
+    validations:
+      required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: 其他信息
+      placeholder: 工程类型/芯片、是否使用 Git/串口/烧录/插件等

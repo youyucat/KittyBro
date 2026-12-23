@@ -1,0 +1,30 @@
+# dependencies
+node_modules/
+
+# build output & installers (prebuilt binaries are attached to GitHub Releases)
+dist/
+release/
+build/tmp/
+
+# native Rust build artifacts
+native/ea-engine/target/
+
+# logs, temporary files, local screenshots/uploads
+*.log
+*.tmp
+.screenshots/
+.uploads/
+.uploads-tmp/
+
+# local environment / secrets
+.env
+.env.*
+!.env.example
+
+# OS / editor
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.swp

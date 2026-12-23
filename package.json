@@ -1,0 +1,95 @@
+{
+  "name": "kittybro",
+  "productName": "KittyBro",
+  "version": "0.1.0-beta.1",
+  "description": "KittyBro（小猫工程师）— 面向嵌入式的桌面 AI Agent 工作台：串口/示波器/构建烧录、代码读写与预览、GitHub 协作、长期记忆与插件",
+  "private": false,
+  "license": "MIT",
+  "main": "electron/main.cjs",
+  "author": "KittyBro Contributors",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/youyucat/KittyBro.git"
+  },
+  "homepage": "https://github.com/youyucat/KittyBro#readme",
+  "bugs": {
+    "url": "https://github.com/youyucat/KittyBro/issues"
+  },
+  "scripts": {
+    "build": "vite build",
+    "start": "electron .",
+    "electron:dev": "npm run build && electron .",
+    "typecheck": "tsc --noEmit",
+    "engine:build": "cargo build --release --manifest-path native/ea-engine/Cargo.toml",
+    "prepare:dist": "npm run engine:build && npm run build",
+    "dist:dir": "npm run build && electron-builder --win dir --x64",
+    "dist": "npm run build && electron-builder --win nsis --x64"
+  },
+  "dependencies": {
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "serialport": "^12.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.1",
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "@vitejs/plugin-react": "^4.3.4",
+    "autoprefixer": "^10.4.20",
+    "electron": "^33.2.0",
+    "electron-builder": "^26.18.0",
+    "postcss": "^8.4.49",
+    "tailwindcss": "^3.4.17",
+    "typescript": "^5.7.2",
+    "vite": "^5.4.11"
+  },
+  "build": {
+    "appId": "com.kittybro.workbench",
+    "productName": "KittyBro",
+    "copyright": "KittyBro",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "native/ea-engine/target/release/ea-engine.exe",
+        "to": "native/ea-engine.exe"
+      }
+    ],
+    "asarUnpack": [
+      "node_modules/@serialport/bindings-cpp/**/*"
+    ],
+    "compression": "normal",
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico",
+      "artifactName": "KittyBro-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "KittyBro",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "installerHeaderIcon": "build/icon.ico",
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": false
+    }
+  }
+}

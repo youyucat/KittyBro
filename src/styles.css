@@ -1,0 +1,356 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: light;
+  --ea-ink: #1d1d1f;
+  --ea-subink: #6e6e73;
+  --ea-accent: #0071e3;
+  --ea-border: rgba(0, 0, 0, 0.07);
+  --ea-surface: #ffffff;
+}
+html, body, #root { height: 100%; margin: 0; overflow: hidden; }
+body {
+  @apply bg-[#f5f5f7] text-ink font-sans antialiased;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  user-select: none;
+}
+input, textarea { user-select: text; }
+::selection { background: rgba(0, 113, 227, 0.18); }
+button:focus-visible, select:focus-visible, [role="switch"]:focus-visible {
+  outline: 2px solid rgba(0, 113, 227, 0.55);
+  outline-offset: 2px;
+}
+/* 输入框 / 文本域不显示蓝色外框（由边框/阴影表达聚焦） */
+input:focus-visible, textarea:focus-visible { outline: none !important; }
+
+.drag-region { -webkit-app-region: drag; }
+.no-drag { -webkit-app-region: no-drag; }
+/* 自绘透明窗口控制按钮（最小化/最大化/关闭） */
+.win-btn { color: rgb(var(--kb-ink, 29 29 31)); opacity: 0.72; transition: background-color 0.12s ease, opacity 0.12s ease; }
+.win-btn:hover { background: rgba(0, 0, 0, 0.07); opacity: 1; }
+.kb-wp-dark .win-btn:hover { background: rgba(255, 255, 255, 0.14); }
+.win-btn.win-close:hover { background: #ff3b30 !important; color: #fff !important; opacity: 1; }
+
+.app-bg {
+  background:
+    radial-gradient(1000px 620px at 92% -16%, rgba(0, 113, 227, 0.09), transparent 60%),
+    radial-gradient(820px 560px at 0% 108%, rgba(52, 199, 89, 0.06), transparent 56%),
+    radial-gradient(700px 420px at 55% 120%, rgba(175, 82, 222, 0.045), transparent 62%),
+    #f4f5f8;
+}
+.sidebar-glass {
+  background: rgba(251, 251, 253, 0.78);
+  backdrop-filter: saturate(180%) blur(26px);
+  -webkit-backdrop-filter: saturate(180%) blur(26px);
+}
+/* 顶栏与侧栏使用完全一致的颜色与透明度，左上角无缝衔接无色差 */
+.header-glass {
+  background: rgba(251, 251, 253, 0.78);
+  backdrop-filter: saturate(180%) blur(26px);
+  -webkit-backdrop-filter: saturate(180%) blur(26px);
+}
+.bg-grid {
+  background-image:
+    linear-gradient(rgba(0, 0, 0, 0.032) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(0, 0, 0, 0.032) 1px, transparent 1px);
+  background-size: 26px 26px;
+  background-position: center;
+}
+
+.card { @apply bg-white/85 backdrop-blur-xl rounded-[18px] shadow-card border border-white/80; }
+.ui-card { @apply rounded-[18px] bg-white border border-black/[0.065] shadow-[0_1px_2px_rgba(0,0,0,0.035),0_10px_28px_rgba(0,0,0,0.035)]; }
+.ui-card-soft { @apply rounded-[14px] bg-[#fafafa] border border-black/[0.055]; }
+.section-title { @apply text-[11px] font-semibold tracking-[0.04em] text-subink/80; }
+.icon-tile { @apply flex items-center justify-center rounded-[10px] shrink-0 border border-black/[0.055] bg-[#f5f7fa] text-ink/75; }
+.kbd { @apply inline-flex items-center rounded-[5px] border border-black/[0.09] bg-white px-1.5 py-[1px] text-[9.5px] font-medium text-subink shadow-[0_1px_0_rgba(0,0,0,0.05)]; }
+.chip { @apply inline-flex items-center gap-1 rounded-full px-2 py-[2px] text-[10px] font-medium; }
+.divider-soft { @apply h-px bg-black/[0.055]; }
+
+.btn-primary { @apply inline-flex items-center justify-center gap-1.5 rounded-lg bg-accent text-white px-3 py-1.5 text-[12px] font-medium hover:bg-[#0077ed] transition-colors disabled:opacity-40 disabled:pointer-events-none; }
+.btn-soft { @apply inline-flex items-center justify-center gap-1.5 rounded-lg bg-black/[0.055] text-ink px-3 py-1.5 text-[12px] font-medium hover:bg-black/[0.09] transition-colors disabled:opacity-40 disabled:pointer-events-none; }
+.btn-danger { @apply inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#ff3b30]/10 text-bad px-3 py-1.5 text-[12px] font-medium hover:bg-[#ff3b30]/[0.15] transition-colors disabled:opacity-40 disabled:pointer-events-none; }
+.btn-ghost { @apply inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] text-subink hover:text-ink hover:bg-black/[0.05] transition-colors; }
+
+.field { @apply w-full bg-black/[0.04] rounded-lg px-2.5 py-1.5 text-[12px] outline-none border border-transparent focus:border-accent/40 focus:bg-white transition-colors; }
+.field-label { @apply block text-[10.5px] text-subink mb-1; }
+
+.scroll-area { overflow-y: auto; scrollbar-width: thin; scrollbar-color: rgba(0, 0, 0, 0.16) transparent; }
+.scroll-area::-webkit-scrollbar { width: 8px; height: 8px; }
+.scroll-area::-webkit-scrollbar-thumb { background: rgba(0, 0, 0, 0.14); border-radius: 999px; border: 2px solid transparent; background-clip: content-box; }
+.scroll-area::-webkit-scrollbar-track { background: transparent; }
+
+.mono-num { font-variant-numeric: tabular-nums; }
+
+.agent-mark {
+  background: linear-gradient(135deg, #0a84ff, #0055c4);
+  display: inline-flex; align-items: center; justify-content: center;
+  box-shadow: 0 3px 10px rgba(0, 113, 227, 0.24);
+}
+.spinner {
+  display: inline-block; width: 11px; height: 11px; border-radius: 50%;
+  border: 1.5px solid currentColor; border-top-color: transparent;
+  animation: spin 0.7s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.typing-dots { display: inline-flex; align-items: center; gap: 2px; height: 10px; }
+.typing-dots i { display: block; width: 3px; height: 3px; border-radius: 50%; background: currentColor; animation: typingBounce 1.2s ease-in-out infinite; }
+.typing-dots i:nth-child(2) { animation-delay: 0.16s; }
+.typing-dots i:nth-child(3) { animation-delay: 0.32s; }
+@keyframes typingBounce { 0%, 80%, 100% { transform: translateY(0); opacity: 0.35; } 40% { transform: translateY(-3px); opacity: 1; } }
+
+.event-enter { animation: eventEnter 0.3s cubic-bezier(.2,.8,.2,1) both; }
+@keyframes eventEnter { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+
+.cursor-blink::after {
+  content: '';
+  display: inline-block; width: 6px; height: 13px; margin-left: 2px; vertical-align: -2px;
+  background: #0071e3; animation: blink 1s steps(2, start) infinite;
+}
+@keyframes blink { to { visibility: hidden; } }
+
+.fade-in { animation: fadeIn 0.22s ease both; }
+@keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+
+.pulse-dot { animation: pulseDot 1.6s ease-in-out infinite; }
+
+/* 自定义壁纸激活时的半透明表面（不透明度由 --kb-surface 控制）
+ * 注意：不使用 backdrop-filter 模糊大幅面板，否则会整屏把壁纸糊掉；只做纯色透明叠加，保持壁纸清晰 */
+.has-wallpaper .app-bg { background: transparent; }
+.has-wallpaper aside,
+.has-wallpaper .sidebar-glass { background: rgba(251, 251, 253, var(--kb-surface, 0.62)) !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+.has-wallpaper .header-glass { background: rgba(251, 251, 253, var(--kb-surface, 0.62)) !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+.has-wallpaper main section { background-color: rgba(255, 255, 255, var(--kb-surface, 0.62)) !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+/* 会话区域完全透明（去掉白色雾），直接透出壁纸；与底部输入区一致 */
+.has-wallpaper main section.chat-surface { background-color: transparent !important; }
+.has-wallpaper.kb-wp-dark main section.chat-surface { background-color: transparent !important; }
+.has-wallpaper main .bg-white,
+.has-wallpaper aside .bg-white { background-color: rgba(255, 255, 255, var(--kb-surface-soft, 0.5)) !important; }
+.has-wallpaper main div.composer-shell { background-color: transparent !important; }
+.has-wallpaper main .ui-card,
+.has-wallpaper aside .ui-card { background-color: rgba(255, 255, 255, var(--kb-surface-soft, 0.5)) !important; backdrop-filter: none !important; }
+.has-wallpaper main .ui-card-soft,
+.has-wallpaper aside .ui-card-soft { background-color: rgba(250, 250, 250, var(--kb-surface-soft, 0.5)) !important; backdrop-filter: none !important; }
+.has-wallpaper main .bg-\[\#fbfbfd\], .has-wallpaper aside .bg-\[\#fbfbfd\],
+.has-wallpaper main .bg-\[\#fafafa\], .has-wallpaper aside .bg-\[\#fafafa\],
+.has-wallpaper main .bg-\[\#f7f8fa\], .has-wallpaper main .bg-\[\#f4f5f8\],
+.has-wallpaper main .bg-\[\#f5f6f8\], .has-wallpaper main .bg-\[\#f5f5f7\],
+.has-wallpaper main .bg-\[\#f1f2f5\], .has-wallpaper main .bg-\[\#f7f9fb\],
+.has-wallpaper main .bg-\[\#fcfcfd\], .has-wallpaper main .bg-\[\#fbfcfd\],
+.has-wallpaper aside .bg-\[\#f5f6f8\], .has-wallpaper aside .bg-\[\#f5f7fa\],
+.has-wallpaper aside .bg-\[\#f7f8fa\] { background-color: rgba(250, 250, 252, var(--kb-surface-soft, 0.5)) !important; }
+.has-wallpaper .bg-grid { display: none; }
+
+/* 深色壁纸自动适配：切换深色玻璃面板 + 浅色文字（仅作用于主界面，弹窗保持浅色可读） */
+.kb-wp-dark aside, .kb-wp-dark main { --kb-ink: 245 245 247; --kb-subink: 176 178 190; color: rgb(var(--kb-ink)); }
+.has-wallpaper.kb-wp-dark aside,
+.has-wallpaper.kb-wp-dark .sidebar-glass { background-color: rgba(18, 18, 22, var(--kb-surface, 0.72)) !important; }
+.has-wallpaper.kb-wp-dark .header-glass { background-color: rgba(18, 18, 22, var(--kb-surface, 0.72)) !important; }
+.has-wallpaper.kb-wp-dark main section { background-color: rgba(21, 21, 26, var(--kb-surface, 0.72)) !important; }
+.has-wallpaper.kb-wp-dark main .bg-white,
+.has-wallpaper.kb-wp-dark aside .bg-white { background-color: rgba(38, 38, 45, var(--kb-surface-soft, 0.48)) !important; }
+.has-wallpaper.kb-wp-dark main div.composer-shell { background-color: transparent !important; }
+.has-wallpaper.kb-wp-dark main .ui-card,
+.has-wallpaper.kb-wp-dark aside .ui-card { background-color: rgba(40, 40, 48, var(--kb-surface-soft, 0.48)) !important; }
+.has-wallpaper.kb-wp-dark main .ui-card-soft,
+.has-wallpaper.kb-wp-dark aside .ui-card-soft { background-color: rgba(34, 34, 40, var(--kb-surface-soft, 0.48)) !important; }
+.has-wallpaper.kb-wp-dark main .card { background-color: rgba(40, 40, 48, var(--kb-surface-soft, 0.48)) !important; }
+.has-wallpaper.kb-wp-dark main .bg-\[\#fbfbfd\],
+.has-wallpaper.kb-wp-dark aside .bg-\[\#fbfbfd\],
+.has-wallpaper.kb-wp-dark main .bg-\[\#fafafa\],
+.has-wallpaper.kb-wp-dark aside .bg-\[\#fafafa\],
+.has-wallpaper.kb-wp-dark main .bg-\[\#f7f8fa\],
+.has-wallpaper.kb-wp-dark main .bg-\[\#f4f5f8\],
+.has-wallpaper.kb-wp-dark main .bg-\[\#f5f6f8\],
+.has-wallpaper.kb-wp-dark main .bg-\[\#f1f2f5\],
+.has-wallpaper.kb-wp-dark main .bg-\[\#f5f5f7\],
+.has-wallpaper.kb-wp-dark main .bg-\[\#f7f9fb\],
+.has-wallpaper.kb-wp-dark main .bg-\[\#fcfcfd\],
+.has-wallpaper.kb-wp-dark main .bg-\[\#fbfcfd\],
+.has-wallpaper.kb-wp-dark aside .bg-\[\#f5f6f8\],
+.has-wallpaper.kb-wp-dark aside .bg-\[\#f5f7fa\],
+.has-wallpaper.kb-wp-dark aside .bg-\[\#f7f8fa\] { background-color: rgba(36, 36, 43, var(--kb-surface-soft, 0.48)) !important; }
+.has-wallpaper main .from-white { display: none; }
+/* 侧栏与会话顶部连接处的圆弧过渡（左侧填充与侧栏同色玻璃，圆弧切进壁纸） */
+.chat-corner-fill {
+  position: absolute; left: 0; top: 44px; width: 20px; height: 20px; z-index: 6; pointer-events: none;
+  background: radial-gradient(circle at 100% 100%, transparent 18px, rgba(251, 251, 253, 0.78) 19px);
+}
+.has-wallpaper .chat-corner-fill { background: radial-gradient(circle at 100% 100%, transparent 18px, rgba(251, 251, 253, var(--kb-surface, 0.62)) 19px); }
+.has-wallpaper.kb-wp-dark .chat-corner-fill { background: radial-gradient(circle at 100% 100%, transparent 18px, rgba(18, 18, 22, var(--kb-surface, 0.72)) 19px); }
+/* 会话消息玻璃底板：壁纸模式下保证文字清晰可读（壁纸在消息之间仍清晰透出） */
+.has-wallpaper main .chat-msg-list > .msg-assistant,
+.has-wallpaper main .chat-msg-list > .msg-run {
+  background-color: rgba(255, 255, 255, var(--kb-surface, 0.62)) !important;
+  border: 1px solid rgba(255, 255, 255, 0.38);
+  border-radius: 16px;
+  padding: 9px 13px;
+}
+.has-wallpaper.kb-wp-dark main .chat-msg-list > .msg-assistant,
+.has-wallpaper.kb-wp-dark main .chat-msg-list > .msg-run {
+  background-color: rgba(24, 24, 30, var(--kb-surface, 0.72)) !important;
+  border-color: rgba(255, 255, 255, 0.08);
+}
+/* 壁纸模式下用户气泡本身已有玻璃底色，加强可读性 */
+.has-wallpaper main .chat-msg-list .msg-user .bg-\[\#f1f2f5\] {
+  background-color: rgba(255, 255, 255, 0.88) !important;
+  border-color: rgba(255, 255, 255, 0.65) !important;
+}
+.has-wallpaper.kb-wp-dark main .chat-msg-list .msg-user .bg-\[\#f1f2f5\] {
+  background-color: rgba(36, 36, 44, 0.88) !important;
+  border-color: rgba(255, 255, 255, 0.1) !important;
+}
+.has-wallpaper main .composer-shell textarea,
+.has-wallpaper main .composer-shell input { outline: none !important; }
+.composer-shell textarea:focus, .composer-shell textarea:focus-visible,
+.composer-shell input:focus, .composer-shell input:focus-visible { outline: none !important; box-shadow: none !important; }
+/* 输入框内的工程 / 分支 / 模型等按钮不显示蓝色焦点框 */
+.composer-shell button:focus, .composer-shell button:focus-visible { outline: none !important; box-shadow: none !important; }
+/* 侧栏工程 / 会话按钮不显示蓝色焦点框（避免截图中的蓝色描边） */
+.sidebar-glass button:focus, .sidebar-glass button:focus-visible { outline: none !important; }
+/* 思考强度特效拖拽条：动效随等级递增，极致时整条进度条持续流动 */
+.effort-wrap {
+  position: relative; height: 26px; display: flex; align-items: center;
+  --effort-shimmer-op: 0; --effort-shimmer-dur: 3s;
+  --effort-glow-op: 0; --effort-flow-op: 0; --effort-spark-op: 0;
+}
+.effort-wrap.lvl-medium { --effort-shimmer-op: 0.38; --effort-shimmer-dur: 3.2s; --effort-glow-op: 0.26; --effort-flow-op: 0; --effort-spark-op: 0.22; }
+.effort-wrap.lvl-high { --effort-shimmer-op: 0.72; --effort-shimmer-dur: 2s; --effort-glow-op: 0.5; --effort-flow-op: 0.28; --effort-spark-op: 0.8; }
+.effort-wrap.lvl-xhigh { --effort-shimmer-op: 1; --effort-shimmer-dur: 1.15s; --effort-glow-op: 0.85; --effort-flow-op: 0.62; --effort-spark-op: 1; }
+.effort-glow {
+  position: absolute; left: 0; top: 50%; transform: translateY(-50%);
+  width: var(--effort-pct, 50%); height: 8px; border-radius: 999px;
+  background: var(--effort-color, #a855f7); filter: blur(6px);
+  opacity: var(--effort-glow-op, 0); pointer-events: none; z-index: 0;
+  transition: width 0.18s ease, opacity 0.3s ease;
+}
+.effort-wrap.lvl-high .effort-glow, .effort-wrap.lvl-xhigh .effort-glow { animation: effortGlowPulse 1.7s ease-in-out infinite; }
+.effort-wrap.lvl-xhigh .effort-glow { animation-duration: 1.1s; }
+@keyframes effortGlowPulse {
+  0%, 100% { opacity: calc(var(--effort-glow-op, 0.5) * 0.55); filter: blur(5px); }
+  50% { opacity: var(--effort-glow-op, 0.5); filter: blur(9px); }
+}
+.effort-track { position: absolute; left: 0; right: 0; z-index: 1; height: 6px; border-radius: 999px; background: rgba(0, 0, 0, 0.075); overflow: hidden; }
+.effort-fill {
+  position: absolute; left: 0; top: 0; bottom: 0; width: var(--effort-pct, 50%); border-radius: 999px;
+  background: linear-gradient(90deg, #34c759, #0a84ff 45%, #a855f7 78%, var(--effort-color, #f43f5e));
+  transition: width 0.18s ease;
+}
+.effort-wrap.lvl-medium .effort-fill { box-shadow: inset 0 0 4px rgba(255, 255, 255, 0.22); }
+.effort-wrap.lvl-high .effort-fill { box-shadow: inset 0 0 6px rgba(255, 255, 255, 0.36), 0 0 6px var(--effort-color, #a855f7); animation: effortFillBreath 1.8s ease-in-out infinite; }
+.effort-wrap.lvl-xhigh .effort-fill {
+  background: linear-gradient(90deg, #34c759, #0a84ff, #a855f7, var(--effort-color, #f43f5e), #a855f7, #0a84ff, #34c759);
+  background-size: 300% 100%;
+  box-shadow: inset 0 0 8px rgba(255, 255, 255, 0.48), 0 0 9px var(--effort-color, #f43f5e);
+  animation: effortFlow 1.5s linear infinite, effortFillBreath 1.1s ease-in-out infinite;
+}
+@keyframes effortFlow { from { background-position: 0% 50%; } to { background-position: 300% 50%; } }
+@keyframes effortFillBreath { 0%, 100% { filter: brightness(1); } 50% { filter: brightness(1.18); } }
+.effort-flow {
+  position: absolute; left: 0; top: 0; bottom: 0; width: var(--effort-pct, 50%); border-radius: 999px;
+  overflow: hidden; pointer-events: none; z-index: 2;
+  opacity: var(--effort-flow-op, 0); transition: width 0.18s ease, opacity 0.3s ease;
+}
+.effort-flow::after {
+  content: ''; position: absolute; top: 0; bottom: 0; left: -60px; width: 60px;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.78), transparent);
+  transform: skewX(-20deg); animation: effortStreak 1.8s linear infinite;
+}
+.effort-wrap.lvl-xhigh .effort-flow::after { animation-duration: 0.85s; }
+.effort-wrap.lvl-high .effort-flow::after { animation-duration: 1.5s; }
+@keyframes effortStreak { from { left: -60px; } to { left: 100%; } }
+.effort-shimmer {
+  position: absolute; top: 0; bottom: 0; width: 42%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.82), transparent);
+  transform: translateX(-120%); opacity: var(--effort-shimmer-op, 0); z-index: 3;
+  animation: effortShimmer var(--effort-shimmer-dur, 2.4s) linear infinite;
+  transition: opacity 0.3s ease;
+}
+@keyframes effortShimmer { to { transform: translateX(260%); } }
+.effort-range { position: relative; z-index: 4; -webkit-appearance: none; appearance: none; width: 100%; height: 26px; background: transparent; margin: 0; cursor: pointer; }
+.effort-range::-webkit-slider-runnable-track { height: 26px; background: transparent; }
+.effort-range::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 16px; height: 16px; margin-top: 5px; border-radius: 50%;
+  background: #fff; border: 3px solid var(--effort-color, #0a84ff);
+  box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.05);
+  transition: transform 0.15s ease, box-shadow 0.2s ease;
+}
+.effort-wrap.lvl-medium .effort-range::-webkit-slider-thumb { box-shadow: 0 0 0 3px rgba(10, 132, 255, 0.14), 0 0 10px var(--effort-color, #0a84ff); }
+.effort-wrap.lvl-high .effort-range::-webkit-slider-thumb { box-shadow: 0 0 0 4px rgba(10, 132, 255, 0.16), 0 0 16px var(--effort-color, #0a84ff); }
+.effort-wrap.lvl-xhigh .effort-range::-webkit-slider-thumb {
+  box-shadow: 0 0 0 5px rgba(10, 132, 255, 0.2), 0 0 24px var(--effort-color, #f43f5e), 0 0 34px var(--effort-color, #f43f5e);
+  animation: effortThumbPulse 1.1s ease-in-out infinite;
+}
+@keyframes effortThumbPulse {
+  0%, 100% { box-shadow: 0 0 0 4px rgba(10, 132, 255, 0.18), 0 0 16px var(--effort-color, #f43f5e); }
+  50% { box-shadow: 0 0 0 6px rgba(10, 132, 255, 0.22), 0 0 28px var(--effort-color, #f43f5e), 0 0 40px var(--effort-color, #f43f5e); }
+}
+.effort-range:hover::-webkit-slider-thumb { transform: scale(1.12); }
+.effort-wrap.dragging .effort-range::-webkit-slider-thumb {
+  transform: scale(1.24);
+  animation: none;
+  box-shadow: 0 0 0 6px rgba(10, 132, 255, 0.18), 0 0 26px var(--effort-color, #0a84ff), 0 0 40px var(--effort-color, #0a84ff);
+}
+.effort-wrap.dragging .effort-glow { animation: none; opacity: 0.95; filter: blur(9px); }
+.effort-wrap.dragging .effort-track { box-shadow: 0 0 14px var(--effort-color, #a855f7); }
+.effort-dot { width: 6px; height: 6px; border-radius: 50%; display: inline-block; }
+.effort-sparks { position: absolute; inset: 0; pointer-events: none; z-index: 5; opacity: var(--effort-spark-op, 0); transition: opacity 0.3s ease; }
+.effort-sparks i { position: absolute; top: 50%; left: var(--effort-pct, 50%); font-style: normal; font-size: 8px; color: var(--effort-color, #a855f7); opacity: 0; transform: translate(-50%, -50%); animation: effortSpark 1.6s ease-out infinite; }
+.effort-sparks i:nth-child(2) { animation-delay: 0.5s; font-size: 6px; --sx: -12px; }
+.effort-sparks i:nth-child(3) { animation-delay: 1s; --sx: 12px; }
+@keyframes effortSpark { 0% { opacity: 0; transform: translate(-50%, -50%) scale(0.4); } 30% { opacity: 0.9; } 100% { opacity: 0; transform: translate(calc(-50% + var(--sx, 8px)), -170%) scale(1.15); } }
+.effort-wrap.lvl-high .effort-sparks i { animation-duration: 1.2s; }
+.effort-wrap.lvl-xhigh .effort-sparks i { animation-duration: 0.9s; }
+.effort-wrap.dragging .effort-sparks i { animation-duration: 0.75s; }
+.effort-wrap.lvl-low .effort-sparks { opacity: 0; }
+/* 弹出菜单保持高可读性（不做过度透明） */
+.has-wallpaper main .shadow-float.bg-white { background-color: rgba(255, 255, 255, 0.97) !important; }
+.has-wallpaper.kb-wp-dark main .shadow-float.bg-white { background-color: rgba(32, 32, 39, 0.97) !important; }
+/* 输入框弹出的选择菜单保持不透明，避免下层按钮透出造成重叠 */
+.has-wallpaper main .composer-shell .shadow-float.bg-white { background-color: #ffffff !important; }
+.has-wallpaper.kb-wp-dark main .composer-shell .shadow-float.bg-white { background-color: rgba(32, 32, 39, 0.99) !important; }
+.kb-wp-dark aside [class*="bg-black/[0.0"], .kb-wp-dark main [class*="bg-black/[0.0"],
+.kb-wp-dark aside [class*="bg-black/[0.1"], .kb-wp-dark main [class*="bg-black/[0.1"],
+.kb-wp-dark aside [class*="bg-black/5"], .kb-wp-dark main [class*="bg-black/5"] { background-color: rgba(255, 255, 255, 0.08) !important; }
+.kb-wp-dark aside [class*="bg-white/"], .kb-wp-dark main [class*="bg-white/"] { background-color: rgba(255, 255, 255, 0.10) !important; }
+.kb-wp-dark aside [class*="border-black/"], .kb-wp-dark main [class*="border-black/"] { border-color: rgba(255, 255, 255, 0.12) !important; }
+.kb-wp-dark aside .text-accent, .kb-wp-dark main .text-accent { color: #6cb6ff !important; }
+.kb-wp-dark aside .bg-ink, .kb-wp-dark main .bg-ink { background-color: rgba(255, 255, 255, 0.18) !important; }
+.kb-wp-dark aside .bg-ink.text-white, .kb-wp-dark main .bg-ink.text-white { color: #f5f5f7 !important; }
+.kb-wp-dark aside .border-ink, .kb-wp-dark main .border-ink { border-color: rgba(255, 255, 255, 0.35) !important; }
+.kb-wp-dark aside .field, .kb-wp-dark main .field { background-color: rgba(255, 255, 255, 0.08); color: #f5f5f7; }
+.kb-wp-dark main .btn-primary, .kb-wp-dark aside .btn-primary { color: #fff !important; }
+@keyframes pulseDot { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+
+.build-glow {
+  background: linear-gradient(90deg, transparent, #0071e3, #34c759, transparent);
+  background-size: 200% 100%;
+  animation: flowShimmer 1.6s linear infinite;
+}
+@keyframes flowShimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
+
+.shadow-pill { box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 6px 18px rgba(0, 0, 0, 0.05); }
+.rail-tip { position: relative; }
+.panel-enter { animation: eventEnter 0.28s cubic-bezier(.2, .8, .2, 1) both; }
+
+/* 右侧文件预览面板（WorkBuddy 风格分栏） */
+.preview-pane {
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: saturate(160%) blur(22px);
+  -webkit-backdrop-filter: saturate(160%) blur(22px);
+}
+.has-wallpaper .preview-pane { background: rgba(251, 251, 253, var(--kb-surface, 0.62)) !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+.has-wallpaper.kb-wp-dark .preview-pane { background: rgba(18, 18, 22, var(--kb-surface, 0.72)) !important; }
+.preview-pane .preview-md .md-body { font-size: 12.5px; line-height: 1.8; }
+.preview-pane .preview-md .md-body > :first-child { margin-top: 0; }
+.preview-pane .preview-md .md-body h1, .preview-pane .preview-md .md-body h2, .preview-pane .preview-md .md-body h3 { color: var(--kb-ink, #1d1d1f); }
+.preview-code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; font-size: 11.5px; line-height: 1.68; color: rgb(var(--kb-ink, 29 29 31)); }
+.has-wallpaper .preview-code { color: rgb(var(--kb-ink, 29 29 31)); }
+
+@media (prefers-reduced-motion: reduce) {
+  .event-enter, .fade-in, .panel-enter, .typing-dots i, .spinner, .build-glow, .pulse-dot { animation: none !important; }
+  * { scroll-behavior: auto !important; }
+}
