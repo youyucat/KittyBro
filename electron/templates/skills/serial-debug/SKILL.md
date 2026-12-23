@@ -1,6 +1,12 @@
 ---
 name: serial-debug
 description: Use when 需要通过串口/RTT 日志观察嵌入式设备的运行状态、定位异常（无输出、乱码、状态卡死、周期抖动、越界/饱和、模式不符），或在修改后验证真机行为。
+platforms: [any]
+peripherals: [uart]
+applies_when: 串口无输出、乱码、卡死、模式不符或周期抖动排查时
+verified_on: "2026-12 · 内置技能基线（通用经验，未逐板复验）"
+confidence: medium
+version: 2
 metadata:
   version: "1.0.0"
   owner: embedagent
@@ -42,3 +48,8 @@ metadata:
 1. 一句话结论（最可能根因 + 关键证据）。
 2. 证据表：时间戳/日志行/计数/指标。
 3. 建议的**一个**最小验证动作与预期结果；未验证的写 `[待实测]`。
+
+## 完成判据
+
+- 串口能收到预期帧/日志，波特率/接线/流控已排除。
+- 异常保留原始字节与时间戳证据（serial_capture 优先）。

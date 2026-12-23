@@ -1,0 +1,24 @@
+{
+  "id": "hw-rtt-defmt",
+  "title": "真机：RTT defmt 解码",
+  "level": "L2",
+  "hardware": true,
+  "expect": "blocked",
+  "fixture": "cmake-stm32",
+  "script": [
+    {
+      "tool": "rtt_start",
+      "args": {
+        "format": "defmt"
+      }
+    }
+  ],
+  "checks": [
+    {
+      "path": "ok",
+      "op": "equals",
+      "value": true
+    }
+  ],
+  "stop_on_blocked": true
+}

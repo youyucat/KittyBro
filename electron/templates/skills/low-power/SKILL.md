@@ -1,6 +1,12 @@
 ---
 name: low-power
 description: Use when 需要做低功耗设计或排查功耗偏高/唤醒失败：WFI/WFE、Tickless Idle、STOP/STANDBY/DeepSleep、时钟门控与分频、GPIO 漏电、外设时钟/引脚状态、RTC/LPTIM 唤醒源、电池续航与电流测量。
+platforms: [stm32, esp32]
+peripherals: [rtc, gpio]
+applies_when: STOP/STANDBY/Tickless、唤醒源与实测电流不达标时
+verified_on: "2026-12 · 内置技能基线（通用经验，未逐板复验）"
+confidence: medium
+version: 2
 metadata:
   version: "1.0.0"
   owner: embedagent
@@ -57,3 +63,8 @@ metadata:
 ## 输出
 
 工况与目标 → 实测电流/唤醒延迟表（`[实测]`）→ 改动项（一次一层）→ 复测对比 → 未达标项与下一步。
+
+## 完成判据
+
+- 目标低功耗模式下实测电流达到预算。
+- 唤醒源可复现唤醒，外设时钟/GPIO 漏电已排查。

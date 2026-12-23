@@ -1,6 +1,12 @@
 ---
 name: probe-troubleshooting
 description: Use when 调试探针连接失败、OpenOCD 报错、识别不到芯片 target、无法读写内存/寄存器或需要选择/配置调试探针与 target 脚本时（ST-Link / J-Link / CMSIS-DAP / XDS110）。
+platforms: [any]
+peripherals: [swd, jtag]
+applies_when: 探针连不上、OpenOCD 配置/接线/供电排查时
+verified_on: "2026-12 · 内置技能基线（通用经验，未逐板复验）"
+confidence: medium
+version: 2
 metadata:
   version: "1.0.0"
   owner: embedagent
@@ -37,3 +43,8 @@ metadata:
 
 - 明确列出已尝试的 interface/target、实际报错原文（截断）、失败原因分类（驱动/接线/脚本/保护位/供电）与下一步可执行检查。
 - 不确定时明确说「未识别到 / 需要用户确认」，不要拿占位命令假装成功。
+
+## 完成判据
+
+- target_info 只读连接成功。
+- interface/target/接线/供电逐项排除；失败时给出下一步可执行检查。

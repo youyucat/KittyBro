@@ -1,6 +1,12 @@
 ---
 name: target-inspection
 description: Use when 需要在没有完整 IDE/GDB 的情况下检查真实目标运行状态：只读读取运行期变量/状态结构体/外设寄存器（symbol_lookup + target_memory）、验证探针与目标连接（probe_list/target_info）、对照寄存器定义（register_lookup）、解码崩溃回溯（backtrace_decode/diagnose_fault），或确认设备上运行的固件版本/状态是否符合预期。
+platforms: [any]
+peripherals: [swd]
+applies_when: 需要只读检查目标连接、运行期变量与外设寄存器时
+verified_on: "2026-12 · 内置技能基线（通用经验，未逐板复验）"
+confidence: medium
+version: 2
 metadata:
   version: "1.0.0"
   owner: embedagent
@@ -37,3 +43,8 @@ metadata:
 
 - 只读检查不等于“功能验证通过”：结果按 `[实测]` 记录地址、宽度、读回值、时间与对照期望；未覆盖项写 `[待实测]`。
 - 不在未获批准时 halt/复位/写内存/烧录；需要写入或强制暂停时说明影响，由用户操作或走审批工具。
+
+## 完成判据
+
+- 目标连接只读验证成功，变量/寄存器读值与预期一致。
+- 未修改目标状态，采样条件已记录。

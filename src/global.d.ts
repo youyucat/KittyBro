@@ -138,6 +138,13 @@ declare global {
       onAgentQuestionDone: (cb: (payload: UserQuestionDonePayload) => void) => () => void;
       onSessionPlan: (cb: (payload: { sessionId: string; plan: PlanStep[] }) => void) => () => void;
       commandsList: () => Promise<{ ok: boolean; commands: Array<{ key: string; title: string; description: string; body: string; source?: string }>; error?: string }>;
+      /* 固件引擎（dsh-firmware 移植层） */
+      fwInfo: () => Promise<{ ok: boolean; loaded?: boolean; error?: string; root?: string; toolCount?: number; providers?: Array<{ id: string; displayName: string; description: string; capabilities: string[] }> }>;
+      fwTools: () => Promise<{ ok: boolean; tools: Array<{ name: string; description: string; risk: string }>; error?: string }>;
+      fwTool: (name: string, args?: Record<string, unknown>) => Promise<{ ok: boolean; text?: string; value?: unknown; error?: string }>;
+      fwJobs: (id?: string) => Promise<{ ok: boolean; jobs?: Array<{ id: string; kind: string; label: string; status: string; detail: string; startedAt: number; endedAt: number; cancellable: boolean; log_tail: string }>; job?: Record<string, unknown>; error?: string }>;
+      fwJobCancel: (id: string, reason?: string) => Promise<{ ok: boolean; error?: string }>;
+      onFwJob: (cb: (payload: { type: string; id: string; text?: string; status?: string; detail?: string }) => void) => () => void;
       accountGet: () => Promise<{ ok: boolean; account?: AccountView; error?: string }>;
       accountSetClientId: (clientId: string) => Promise<{ ok: boolean; account?: AccountView; error?: string }>;
       accountSetOAuth: (clientId: string, clientSecret: string) => Promise<{ ok: boolean; account?: AccountView; error?: string }>;

@@ -28,3 +28,11 @@ desktop.ini
 .vscode/
 .idea/
 *.swp
+
+# 本机 agent 工具附件（不属于项目源码）
+.trae/
+
+# 固件引擎在本仓库自身目录上跑体检/生成时留下的工程级状态
+.kittybro/
+.dsh-firmware/
+.dsh-stm32/

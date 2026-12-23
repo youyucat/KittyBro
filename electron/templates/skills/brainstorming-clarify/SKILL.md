@@ -1,6 +1,11 @@
 ---
 name: brainstorming-clarify
 description: Use when 用户需求模糊、存在多种合理实现方案、或缺少会明显改变代码/硬件的关键决策时：先用 ask_user 弹出结构化选项澄清（参考 obra/superpowers brainstorming 与 Claude Code AskUserQuestion），再形成简短设计，避免靠猜写错代码。
+platforms: [any]
+applies_when: 需求有歧义、方案取舍会显著改变实现时
+verified_on: "2026-12 · 内置技能基线（通用经验，未逐板复验）"
+confidence: medium
+version: 2
 metadata:
   version: "1.0.0"
   owner: embedagent
@@ -51,3 +56,8 @@ metadata:
 - 一次塞 6~10 个问题或把需求文档全文让用户填。
 - 没看源码/工程信息就先假定硬件引脚或寄存器。
 - 用户已经回答过的内容重复再问。
+
+## 完成判据
+
+- 已给出 2~4 个可行方案与取舍，关键未知项已 ask_user 确认或写明默认假设。
+- 用户确认方案后才进入实现，不擅自替用户做产品决策。

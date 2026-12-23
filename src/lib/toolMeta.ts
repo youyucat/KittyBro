@@ -21,7 +21,7 @@ export const TOOL_META: Record<string, ToolMeta> = {
   list_dir: { label: '列出目录', hint: '查看工程文件结构', tone: 'gray', icon: 'folder' },
   read_file: { label: '读取文件', hint: '按行号读取工程内的文本文件', tone: 'blue', icon: 'file' },
   search_text: { label: '搜索文本', hint: 'Rust 并行引擎检索工程内宏、配置、引脚等', tone: 'blue', icon: 'search' },
-  code_map: { label: '代码地图', hint: 'Rust repo map：函数/ISR/外设 + 引用热度排序', tone: 'blue', icon: 'workspace' },
+  code_map: { label: '代码地图', hint: '粗略结构（正则级）；编译感知请用 semantic_query', tone: 'blue', icon: 'workspace' },
   schematic_analyze: { label: '分析原理图', hint: '精准识别 MCU 引脚分配、外围连接与外设分类，交叉校验固件', tone: 'purple', icon: 'inspect' },
   debug_script_list: { label: '调试脚本库', hint: 'GDB / pyOCD / OpenOCD / J-Link / 串口脚本清单', tone: 'blue', icon: 'book' },
   debug_script_get: { label: '获取调试脚本', hint: '读取脚本内容，可保存到工程 .embedagent/scripts', tone: 'blue', icon: 'book' },
@@ -34,13 +34,30 @@ export const TOOL_META: Record<string, ToolMeta> = {
   serial_write: { label: '发送串口数据', hint: '高风险：文本或 HEX 字节发送，可能驱动真实执行器', tone: 'orange', icon: 'send' },
   serial_recent: { label: '读取串口日志', hint: '最近收到的串口行', tone: 'blue', icon: 'list' },
   wait_serial: { label: '等待串口事件', hint: '等待指定文本或正则出现', tone: 'green', icon: 'wait' },
-  list_skills: { label: '列出技能', hint: '内置 + 工程自带的嵌入式技能', tone: 'gray', icon: 'book' },
+  list_skills: { label: '列出技能', hint: '内置 + 工程自带技能（含平台/外设标签，可按 task 排序）', tone: 'gray', icon: 'book' },
   read_skill: { label: '读取技能', hint: '加载 SKILL.md 全文', tone: 'blue', icon: 'read' },
+  skill_lint: { label: '技能质量门', hint: 'frontmatter/篇幅/完成判据/重复度检查', tone: 'purple', icon: 'guide' },
+  skill_promote: { label: '技能转正', hint: '草稿通过质量门后写入工程 skills/', tone: 'purple', icon: 'protocol' },
+  semantic_query: { label: '语义查询', hint: '编译数据库/clangd：定义、调用者、活跃实现、间接调用', tone: 'blue', icon: 'search' },
+  impact_analysis: { label: '影响面分析', hint: '改签名/结构体/宏前的爆炸半径与风险提示', tone: 'purple', icon: 'inspect' },
+  active_implementation: { label: '活跃实现', hint: '判断文件是否真正参与当前构建', tone: 'blue', icon: 'inspect' },
+  test_plan_validate: { label: '校验测试计划', hint: '只校验 YAML 计划，不碰硬件', tone: 'green', icon: 'protocol' },
+  test_run: { label: '执行测试计划', hint: '高风险：烧录/复位/串口激励 → 断言 → 证据包', tone: 'orange', icon: 'wait' },
+  test_report: { label: '测试报告', hint: '最近一次 pass/fail/blocked 与证据链', tone: 'green', icon: 'list' },
+  serial_capture: { label: '串口条件捕获', hint: '发送→等待截止→带 tMs 的帧与断言', tone: 'green', icon: 'send' },
+  serial_timeline: { label: '串口时间线', hint: '固定窗口帧间隔与抖动统计', tone: 'blue', icon: 'wait' },
   get_project_guide: { label: '读取工程协议', hint: 'AGENTS.md / ai/contract.md', tone: 'purple', icon: 'guide' },
   init_project_protocol: { label: '生成工程协议模板', hint: '写入 AGENTS.md、ai/contract.md 与通用技能', tone: 'purple', icon: 'protocol' },
   project_overview: { label: '工程全貌', hint: '类型 / MCU / 工具链 / 关键文件 / Git / 产物', tone: 'gray', icon: 'workspace' },
   chip_info: { label: '芯片资料', hint: '内核 / 主频 / Flash / RAM / 文档 / SVD 线索', tone: 'purple', icon: 'inspect' },
   register_lookup: { label: '寄存器检索', hint: 'SVD / CMSIS 头文件 → 寄存器与位域', tone: 'blue', icon: 'search' },
+  register_read: { label: '回读寄存器', hint: '按外设/寄存器名读目标真实值 + 位域解码 + 多次采样', tone: 'green', icon: 'inspect' },
+  firmware_doctor: { label: '固件体检', hint: '产物 / .ioc SWD / 残留调试进程 / 调试端口', tone: 'purple', icon: 'inspect' },
+  ioc_inspect: { label: '检查 .ioc', hint: '解析 CubeMX 引脚/外设/SWD/KeepUserCode', tone: 'blue', icon: 'file' },
+  ioc_plan: { label: '规划 .ioc', hint: '差异预览 + 安全校验 + plan_sha（不写盘）', tone: 'blue', icon: 'protocol' },
+  ioc_apply: { label: '写入 .ioc', hint: '高风险：事务写入，自动备份并校验 SWD/KeepUserCode', tone: 'orange', icon: 'file' },
+  ioc_restore: { label: '回滚 .ioc', hint: '高风险：恢复 .ioc 备份（当前文件先另存）', tone: 'orange', icon: 'protocol' },
+  schematic_review: { label: '原理图评审', hint: '引脚矩阵 + .ioc 交叉校验 + .ioc 草案建议', tone: 'purple', icon: 'inspect' },
   diagnose_build: { label: '构建诊断', hint: '结构化错误分类 + 源码上下文 + 候选位置', tone: 'orange', icon: 'hammer' },
   analyze_memory: { label: '内存账', hint: 'Flash/RAM 占用（ELF/MAP/.m51/build.log/HEX）', tone: 'purple', icon: 'box' },
   symbol_lookup: { label: '符号/地址', hint: 'ELF 符号、addr2line、反汇编', tone: 'blue', icon: 'list' },
@@ -74,10 +91,62 @@ export const TOOL_META: Record<string, ToolMeta> = {
   rtt_read: { label: '读取 RTT 日志', hint: '读取最近日志或等待关键字', tone: 'blue', icon: 'list' },
   rtt_write: { label: '发送 RTT 输入', hint: '高风险：写入 RTT 下行通道（可能驱动设备）', tone: 'orange', icon: 'send' },
   rtt_stop: { label: '停止 RTT', hint: '关闭 RTT 通道（不影响探针会话）', tone: 'gray', icon: 'unplug' },
+  /* 固件引擎（dsh-firmware 移植层）：高频工具给中文标签，其余按前缀回退 */
+  firmware_build: { label: '固件编译', hint: '按工程自动分派 STM32 / ESP32 编译，返回错误行与内存占用', tone: 'orange', icon: 'hammer' },
+  firmware_flash: { label: '固件烧录', hint: '高风险：program + verify + reset，烧完立刻释放探针', tone: 'orange', icon: 'hammer' },
+  firmware_debug_run: { label: '烧录并抓现场', hint: '停在 main 取寄存器/调用栈/局部变量后恢复运行', tone: 'orange', icon: 'inspect' },
+  firmware_debug_session: { label: '开启调试会话', hint: '占用探针的长会话，供 firmware_debug_eval 连续使用', tone: 'orange', icon: 'plug' },
+  firmware_debug_eval: { label: '调试会话读写', hint: '在会话里执行 gdb 命令：变量、寄存器、调用栈、内存', tone: 'blue', icon: 'inspect' },
+  firmware_debug_stop: { label: '释放探针', hint: '关闭调试会话与 RTT，把探针还回去', tone: 'gray', icon: 'unplug' },
+  firmware_serial: { label: '串口交互', hint: 'list / open / read / send / transact / status / close', tone: 'green', icon: 'usb' },
+  firmware_pdf_read: { label: '读 PDF 手册', hint: '正文 / 表格 / 图注 / 曲线 / 页面渲染', tone: 'blue', icon: 'read' },
+  firmware_datasheet_fetch: { label: '抓器件手册', hint: '按立创编号或型号抓厂商 PDF 并缓存', tone: 'blue', icon: 'search' },
+  firmware_datasheet_lookup: { label: '手册参数定位', hint: '直接翻到电气特性 / 引脚定义等章节', tone: 'blue', icon: 'search' },
+  firmware_datasheet_list: { label: '手册缓存列表', hint: '已缓存哪些手册、占用多少空间', tone: 'gray', icon: 'list' },
+  firmware_part_search: { label: '器件检索', hint: '按型号或参数查价格 / 库存 / 封装 / 手册地址', tone: 'blue', icon: 'search' },
+  firmware_project_export: { label: '导出工程', hint: '打包 zip（默认排除 build / 状态目录 / node_modules）', tone: 'gray', icon: 'box' },
+  stm32_doctor: { label: 'STM32 体检', hint: '四项能力逐项列出缺件、安装位置与安装方式', tone: 'purple', icon: 'inspect' },
+  stm32_ioc_inspect: { label: '解析 .ioc', hint: '型号 / 引脚 / 时钟 / 中断 / 风险提示（只读）', tone: 'purple', icon: 'inspect' },
+  stm32_ioc_plan: { label: '生成 .ioc 计划', hint: '逐键差异，不写盘：引脚 / 外设预设 / 中断 / 时钟', tone: 'blue', icon: 'list' },
+  stm32_ioc_apply: { label: '写入 .ioc', hint: '高风险：校验 → 备份 → 原子替换（可回滚）', tone: 'orange', icon: 'hammer' },
+  stm32_ioc_verify: { label: '校验 .ioc', hint: '让 CubeMX 回读，指出被静默丢弃的外设', tone: 'purple', icon: 'inspect' },
+  stm32_generate: { label: '无头生成代码', hint: 'CubeMX 重新生成到 Core/，USER CODE 按标签搬回', tone: 'orange', icon: 'hammer' },
+  stm32_code_patch: { label: '写入 USER CODE', hint: '只改 USER CODE 块，块外逐字节保留（写前备份）', tone: 'orange', icon: 'file' },
+  stm32_project_create: { label: '新建 STM32 工程', hint: 'HAL 模板或寄存器路线，自带 openocd.cfg 与 launch.json', tone: 'orange', icon: 'folder' },
+  stm32_regs_read: { label: '读外设寄存器', hint: '符号名或物理地址，读时短暂暂停、读完继续运行', tone: 'green', icon: 'inspect' },
+  stm32_watch: { label: '观察点采样', hint: '表达式采样与差值；可装硬件观察点', tone: 'blue', icon: 'wait' },
+  stm32_rtt: { label: 'RTT 通道', hint: '经 openocd 读 SEGGER RTT，带级别与时间戳', tone: 'green', icon: 'plug' },
+  stm32_canvas: { label: '画布', hint: '读摘要 / ELF 变量检索 / 写入节点与连线 / 撤销', tone: 'purple', icon: 'workspace' },
+  stm32_route_plan: { label: '路线评估', hint: 'HAL 与寄存器两种路线的代价与风险对比', tone: 'purple', icon: 'guide' },
+  stm32_env_install: { label: '安装工具链', hint: 'MSYS2 + gcc/gdb/openocd/cmake/ninja，默认只出计划', tone: 'orange', icon: 'hammer' },
+  stm32_firmware_install: { label: '安装固件包', hint: '下载并组装 STM32Cube 固件包（默认只出计划）', tone: 'orange', icon: 'box' },
+  stm32_assets: { label: '资源缓存', hint: '运行期从官方上游派生的族事实缓存：查看/校验/清理', tone: 'gray', icon: 'box' },
+  stm32_dfp: { label: 'CMSIS DFP', hint: '按型号下载并缓存设备支持包（SVD/启动文件/Flash 算法）', tone: 'gray', icon: 'box' },
+  stm32_sch_read: { label: '读原理图', hint: '图纸树 / 元件 / 网络 / 模块框图（KiCad）', tone: 'purple', icon: 'inspect' },
+  stm32_sch_pins: { label: '主控引脚矩阵', hint: '每个脚的网络名、类型、是否悬空与候选信号', tone: 'purple', icon: 'inspect' },
+  stm32_sch_check: { label: '原理图对账', hint: '与 .ioc、.kicad_pcb 对账：缺值/缺封装/SWD 缺失', tone: 'purple', icon: 'inspect' },
+  stm32_sch_to_ioc: { label: '原理图转 .ioc 草案', hint: '引脚建议信号与置信度，只读不写盘', tone: 'purple', icon: 'protocol' },
+  stm32_sch_review: { label: '原理图一键评审', hint: '读图 + 规则检查 + .ioc 草案，只给结论', tone: 'purple', icon: 'inspect' },
+  esp32_doctor: { label: 'ESP32 体检', hint: 'ESP-IDF 工具链与工程状态', tone: 'purple', icon: 'inspect' },
+  esp32_probe: { label: 'ESP32 探板', hint: '读真实板卡事实（芯片型号 / Flash / MAC）', tone: 'green', icon: 'usb' },
+  esp32_build: { label: 'ESP32 编译', hint: 'idf.py 构建，返回 size 与错误', tone: 'orange', icon: 'hammer' },
+  esp32_flash: { label: 'ESP32 烧录', hint: '高风险：按实际串口烧录并校验', tone: 'orange', icon: 'hammer' },
+  esp32_logs: { label: 'ESP32 串口日志', hint: '串口日志与 apptrace', tone: 'green', icon: 'usb' },
+  esp32_partition: { label: '分区表', hint: '分区规划与校验', tone: 'blue', icon: 'list' },
+  esp32_ota_package: { label: 'OTA 清单', hint: 'OTA 镜像清单生成与验证', tone: 'blue', icon: 'box' },
+  esp32_crash_decode: { label: '崩溃符号化', hint: 'Xtensa/RISC-V 崩溃回溯符号化', tone: 'purple', icon: 'inspect' },
 };
 
 export function toolLabel(name: string): string {
-  return TOOL_META[name]?.label || name;
+  const hit = TOOL_META[name];
+  if (hit) return hit.label;
+  // 固件引擎工具名按前缀给出可读标签（78 项不必逐条登记元数据）
+  const m = /^(stm32|esp32|firmware)_(.+)$/.exec(String(name || ''));
+  if (m) {
+    const vendor = m[1] === 'esp32' ? 'ESP32' : m[1] === 'stm32' ? 'STM32' : '固件';
+    return `${vendor} ${m[2].replace(/_/g, ' ')}`;
+  }
+  return name;
 }
 
 export function fmtClock(ts: number, withMs = false): string {
@@ -160,6 +229,15 @@ export function argDigest(tool: string, args: Record<string, any> | undefined): 
   if (tool === 'init_project_protocol') return a.force ? '覆盖已有文件' : '不覆盖已有文件';
   if (tool === 'chip_info') return String(a.mcu || '工程识别到的 MCU');
   if (tool === 'register_lookup') return [a.peripheral, a.register, a.query ? `含 "${a.query}"` : ''].filter(Boolean).join(' · ');
+  if (tool === 'register_read') return [a.peripheral && a.register ? `${a.peripheral}.${a.register}` : '', a.field ? `位域 ${a.field}` : '', a.samples > 1 ? `${a.samples} 次采样` : ''].filter(Boolean).join(' · ');
+  if (tool === 'firmware_doctor') return a.path ? String(a.path) : '烧录前只读体检';
+  if (tool === 'ioc_inspect') return a.path ? String(a.path) : '自动搜索 .ioc';
+  if (tool === 'ioc_plan' || tool === 'ioc_apply') {
+    const ops = [a.serial_wire ? '补 SWD' : '', a.keep_user_code ? 'KeepUserCode' : '', a.set ? `set ${Object.keys(a.set).length}` : '', Array.isArray(a.remove) && a.remove.length ? `remove ${a.remove.length}` : ''].filter(Boolean).join('+');
+    return [a.path ? String(a.path).split(/[\\/]/).pop() : '.ioc', ops || '查看参数'].join(' · ');
+  }
+  if (tool === 'ioc_restore') return a.backup_id ? String(a.backup_id) : '列出备份';
+  if (tool === 'schematic_review') return [a.path ? String(a.path) : '自动搜索原理图', a.mcu_ref ? `MCU=${a.mcu_ref}` : ''].filter(Boolean).join(' · ');
   if (tool === 'diagnose_build') return a.run === false ? '分析上次构建' : `构建并诊断${a.max_errors ? ` · 前 ${a.max_errors} 条` : ''}`;
   if (tool === 'analyze_memory') return a.artifact_path ? String(a.artifact_path) : '最新产物（ELF/MAP/.m51/HEX）';
   if (tool === 'symbol_lookup') return [a.query ? `"${a.query}"` : '', a.address ? String(a.address) : '', a.disassemble_lines ? `反汇编 ${a.disassemble_lines} 行` : ''].filter(Boolean).join(' · ') || '占用最大的符号';

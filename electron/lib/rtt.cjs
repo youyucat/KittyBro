@@ -63,6 +63,7 @@ function createRtt({ getProject, probe, onLine, onStatus }) {
   const counters = { bytesRx: 0, bytesTx: 0 };
   let statusTimer = null;
   let pendingStatus = false;
+  let rawSink = null;
 
   function emitStatusNow() {
     if (!onStatus) return;
@@ -142,8 +143,26 @@ function createRtt({ getProject, probe, onLine, onStatus }) {
 
   function pushBytes(chIdx, bytes) {
     counters.bytesRx += bytes.length;
+    // 原始字节旁路：defmt 等外部解码器需要未解码的字节流（P1-1）
+    if (rawSink) {
+      try { rawSink(Buffer.from(bytes)); } catch (_e) { /* ignore */ }
+    }
     pushText(chIdx, Buffer.from(bytes).toString('utf8'));
     emitStatusThrottled();
+  }
+
+  /** 注册/清除原始字节旁路（null 表示清除） */
+  function setRawSink(fn) {
+    rawSink = typeof fn === 'function' ? fn : null;
+    return { ok: true, attached: !!rawSink };
+  }
+
+  /** 外部解码器（如 defmt-print）把已解码的行注入同一环形缓冲，rtt_read/界面都能看到 */
+  function injectLine(item) {
+    const rec = item && typeof item === 'object' ? item : { text: String(item == null ? '' : item) };
+    logLine({ ts: rec.ts || Date.now(), dir: rec.dir || 'rx', channel: Number.isFinite(Number(rec.channel)) ? Number(rec.channel) : channel, text: String(rec.text || ''), format: rec.format || 'defmt' });
+    emitStatusThrottled();
+    return { ok: true };
   }
 
   /* ------------------------------ 控制块定位 ------------------------------ */
@@ -561,7 +580,7 @@ function createRtt({ getProject, probe, onLine, onStatus }) {
     });
   }
 
-  return { start, stop, write, recent, clear, waitFor, state, parseChannels };
+  return { start, stop, write, recent, clear, waitFor, state, parseChannels, setRawSink, injectLine };
 }
 
 module.exports = { createRtt };

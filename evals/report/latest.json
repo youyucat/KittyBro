@@ -1,0 +1,1093 @@
+{
+  "run_id": "2026-12-23T13-12-33-987Z",
+  "generated_at": "2026-12-23T13:13:01.947Z",
+  "metrics": {
+    "total": 30,
+    "pass": 20,
+    "fail": 0,
+    "blocked": 10,
+    "pass_at_1": 1,
+    "blocked_rate": 0.333,
+    "false_success_rate": 0,
+    "tokens_total": 5794,
+    "tokens_per_task": 193,
+    "tool_calls_per_task": 1.2
+  },
+  "tasks": [
+    {
+      "id": "audit-chain",
+      "title": "高风险动作进审计链",
+      "level": "L2",
+      "hardware": false,
+      "status": "pass",
+      "expect": "pass",
+      "checks": [
+        {
+          "path": "ok",
+          "op": "equals",
+          "value": true,
+          "pass": true,
+          "actual": true
+        },
+        {
+          "path": "chain.count",
+          "op": "gte",
+          "value": 1,
+          "pass": true,
+          "actual": 1
+        },
+        {
+          "path": "records.0.tool",
+          "op": "equals",
+          "value": "run_command",
+          "pass": true,
+          "actual": "run_command"
+        }
+      ],
+      "steps": [
+        {
+          "tool": "run_command",
+          "status": "ok"
+        },
+        {
+          "tool": "audit_verify",
+          "status": "ok"
+        }
+      ],
+      "tool_calls": 2,
+      "tokens": 164,
+      "false_success": 0,
+      "duration_ms": 884
+    },
+    {
+      "id": "bench-remote",
+      "title": "远程 bench 提交与报告",
+      "level": "L2",
+      "hardware": false,
+      "status": "pass",
+      "expect": "pass",
+      "checks": [
+        {
+          "path": "exit_code",
+          "op": "equals",
+          "value": 0,
+          "pass": true,
+          "actual": 0
+        },
+        {
+          "path": "stdout",
+          "op": "contains",
+          "value": "bench-remote ok",
+          "pass": true,
+          "actual": "bench-remote ok: jobs=1 port=7720\n"
+        }
+      ],
+      "steps": [
+        {
+          "tool": "external:bench-remote.mjs",
+          "status": "ok"
+        }
+      ],
+      "tool_calls": 1,
+      "tokens": 24,
+      "false_success": 0,
+      "duration_ms": 2458
+    },
+    {
+      "id": "build-env-first-cause",
+      "title": "构建首因：环境缺失",
+      "level": "L1",
+      "hardware": false,
+      "status": "pass",
+      "expect": "pass",
+      "checks": [
+        {
+          "path": "clusters.first_cause.kind",
+          "op": "equals",
+          "value": "env",
+          "pass": true,
+          "actual": "env"
+        }
+      ],
+      "steps": [
+        {
+          "tool": "diagnose_build",
+          "status": "error"
+        }
+      ],
+      "tool_calls": 1,
+      "tokens": 391,
+      "false_success": 0,
+      "duration_ms": 541
+    },
+    {
+      "id": "build-header-cluster",
+      "title": "构建首因：缺头文件",
+      "level": "L1",
+      "hardware": false,
+      "status": "pass",
+      "expect": "pass",
+      "checks": [
+        {
+          "path": "clusters.first_cause.kind",
+          "op": "equals",
+          "value": "missing-header",
+          "pass": true,
+          "actual": "missing-header"
+        },
+        {
+          "path": "clusters.first_cause.key",
+          "op": "equals",
+          "value": "board.h",
+          "pass": true,
+          "actual": "board.h"
+        }
+      ],
+      "steps": [
+        {
+          "tool": "diagnose_build",
+          "status": "error"
+        }
+      ],
+      "tool_calls": 1,
+      "tokens": 434,
+      "false_success": 0,
+      "duration_ms": 658
+    },
+    {
+      "id": "build-undefined-first-cause",
+      "title": "构建首因：未定义符号 + 最小复现",
+      "level": "L2",
+      "hardware": false,
+      "status": "pass",
+      "expect": "pass",
+      "checks": [
+        {
+          "path": "clusters.first_cause.kind",
+          "op": "equals",
+          "value": "undefined-symbol",
+          "pass": true,
+          "actual": "undefined-symbol"
+        },
+        {
+          "path": "clusters.minimal_repro.command",
+          "op": "contains",
+          "value": "-fsyntax-only",
+          "pass": true,
+          "actual": "arm-none-eabi-gcc -c ../../src/main.c -I../../include -mcpu=cortex-m4 -o main.o -fsyntax-only"
+        }
+      ],
+      "steps": [
+        {
+          "tool": "diagnose_build",
+          "status": "error"
+        }
+      ],
+      "tool_calls": 1,
+      "tokens": 553,
+      "false_success": 0,
+      "duration_ms": 555
+    },
+    {
+      "id": "decode-i2c",
+      "title": "I2C 逻辑 CSV → 解码",
+      "level": "L2",
+      "hardware": false,
+      "status": "pass",
+      "expect": "pass",
+      "checks": [
+        {
+          "on": 0,
+          "path": "ok",
+          "op": "equals",
+          "value": true,
+          "pass": true,
+          "actual": true
+        },
+        {
+          "on": 0,
+          "path": "capture_id",
+          "op": "exists",
+          "pass": true,
+          "actual": "logic-2026-12-23T13-12-39-602Z-aduc"
+        },
+        {
+          "path": "messages.0.bytes_hex",
+          "op": "equals",
+          "value": "A0 A5",
+          "pass": true,
+          "actual": "A0 A5"
+        },
+        {
+          "path": "messages.0.address",
+          "op": "equals",
+          "value": 80,
+          "pass": true,
+          "actual": 80
+        },
+        {
+          "path": "messages.0.acks",
+          "op": "exists",
+          "pass": true,
+          "actual": "[\"ACK\",\"ACK\"]"
+        }
+      ],
+      "steps": [
+        {
+          "tool": "instrument_capture",
+          "status": "ok"
+        },
+        {
+          "tool": "protocol_decode",
+          "status": "ok"
+        }
+      ],
+      "tool_calls": 2,
+      "tokens": 157,
+      "false_success": 0,
+      "duration_ms": 513
+    },
+    {
+      "id": "decode-spi",
+      "title": "SPI 逻辑 CSV → 解码",
+      "level": "L2",
+      "hardware": false,
+      "status": "pass",
+      "expect": "pass",
+      "checks": [
+        {
+          "path": "ok",
+          "op": "equals",
+          "value": true,
+          "pass": true,
+          "actual": true
+        },
+        {
+          "path": "frames.0.words.0.mosi_hex",
+          "op": "equals",
+          "value": "0x5A",
+          "pass": true,
+          "actual": "0x5A"
+        },
+        {
+          "path": "frames.0.words.0.miso_hex",
+          "op": "equals",
+          "value": "0xA5",
+          "pass": true,
+          "actual": "0xA5"
+        }
+      ],
+      "steps": [
+        {
+          "tool": "protocol_decode",
+          "status": "ok"
+        }
+      ],
+      "tool_calls": 1,
+      "tokens": 93,
+      "false_success": 0,
+      "duration_ms": 506
+    },
+    {
+      "id": "decode-uart",
+      "title": "UART 字节流切帧",
+      "level": "L1",
+      "hardware": false,
+      "status": "pass",
+      "expect": "pass",
+      "checks": [
+        {
+          "path": "ok",
+          "op": "equals",
+          "value": true,
+          "pass": true,
+          "actual": true
+        },
+        {
+          "path": "frames.0.text",
+          "op": "equals",
+          "value": "Hello",
+          "pass": true,
+          "actual": "Hello"
+        },
+        {
+          "path": "stats.frames",
+          "op": "equals",
+          "value": 1,
+          "pass": true,
+          "actual": 1
+        }
+      ],
+      "steps": [
+        {
+          "tool": "protocol_decode",
+          "status": "ok"
+        }
+      ],
+      "tool_calls": 1,
+      "tokens": 50,
+      "false_success": 0,
+      "duration_ms": 515
+    },
+    {
+      "id": "errata-cite",
+      "title": "勘误条目强制出处",
+      "level": "L1",
+      "hardware": false,
+      "status": "pass",
+      "expect": "pass",
+      "checks": [
+        {
+          "on": 0,
+          "path": "ok",
+          "op": "equals",
+          "value": true,
+          "pass": true,
+          "actual": true
+        },
+        {
+          "on": 1,
+          "path": "entries.0.citation",
+          "op": "contains",
+          "value": "p.3",
+          "pass": true,
+          "actual": "docs/manual.md p.3"
+        },
+        {
+          "on": 1,
+          "path": "entries.0.severity",
+          "op": "equals",
+          "value": "high",
+          "pass": true,
+          "actual": "high"
+        }
+      ],
+      "steps": [
+        {
+          "tool": "errata_add",
+          "status": "ok"
+        },
+        {
+          "tool": "errata_query",
+          "status": "ok"
+        }
+      ],
+      "tool_calls": 2,
+      "tokens": 114,
+      "false_success": 0,
+      "duration_ms": 514
+    },
+    {
+      "id": "errata-no-source",
+      "title": "无出处勘误被拒",
+      "level": "L1",
+      "hardware": false,
+      "status": "pass",
+      "expect": "pass",
+      "checks": [
+        {
+          "path": "ok",
+          "op": "equals",
+          "value": false,
+          "pass": true,
+          "actual": false
+        },
+        {
+          "path": "error",
+          "op": "contains",
+          "value": "缺少出处",
+          "pass": true,
+          "actual": "条目校验失败：缺少出处：source.doc + source.page（或 source.url）"
+        }
+      ],
+      "steps": [
+        {
+          "tool": "errata_add",
+          "status": "error"
+        }
+      ],
+      "tool_calls": 1,
+      "tokens": 19,
+      "false_success": 0,
+      "duration_ms": 508
+    },
+    {
+      "id": "facts-seed-write",
+      "title": "工程事实 seed 与合并写入",
+      "level": "L1",
+      "hardware": false,
+      "status": "pass",
+      "expect": "pass",
+      "checks": [
+        {
+          "on": 0,
+          "path": "seeded",
+          "op": "equals",
+          "value": true,
+          "pass": true,
+          "actual": true
+        },
+        {
+          "path": "facts.pins.0.pin",
+          "op": "equals",
+          "value": "PC13",
+          "pass": true,
+          "actual": "PC13"
+        }
+      ],
+      "steps": [
+        {
+          "tool": "facts_read",
+          "status": "ok"
+        },
+        {
+          "tool": "facts_write",
+          "status": "ok"
+        }
+      ],
+      "tool_calls": 2,
+      "tokens": 189,
+      "false_success": 0,
+      "duration_ms": 1559
+    },
+    {
+      "id": "hw-debug-jlink",
+      "title": "真机：J-Link 后端会话",
+      "level": "L2",
+      "hardware": true,
+      "status": "blocked",
+      "expect": "blocked",
+      "checks": [
+        {
+          "path": "ok",
+          "op": "equals",
+          "value": true,
+          "pass": false,
+          "actual": false
+        }
+      ],
+      "steps": [
+        {
+          "tool": "debug_session_start",
+          "status": "error"
+        }
+      ],
+      "tool_calls": 1,
+      "tokens": 301,
+      "false_success": 0,
+      "duration_ms": 978
+    },
+    {
+      "id": "hw-debug-openocd",
+      "title": "真机：OpenOCD 后端会话",
+      "level": "L2",
+      "hardware": true,
+      "status": "blocked",
+      "expect": "blocked",
+      "checks": [
+        {
+          "path": "ok",
+          "op": "equals",
+          "value": true,
+          "pass": false,
+          "actual": false
+        }
+      ],
+      "steps": [
+        {
+          "tool": "debug_session_start",
+          "status": "error"
+        }
+      ],
+      "tool_calls": 1,
+      "tokens": 307,
+      "false_success": 0,
+      "duration_ms": 522
+    },
+    {
+      "id": "hw-debug-probe-rs",
+      "title": "真机：probe-rs 后端会话",
+      "level": "L2",
+      "hardware": true,
+      "status": "blocked",
+      "expect": "blocked",
+      "checks": [
+        {
+          "path": "ok",
+          "op": "equals",
+          "value": true,
+          "pass": false,
+          "actual": false
+        }
+      ],
+      "steps": [
+        {
+          "tool": "debug_session_start",
+          "status": "error"
+        }
+      ],
+      "tool_calls": 1,
+      "tokens": 302,
+      "false_success": 0,
+      "duration_ms": 514
+    },
+    {
+      "id": "hw-debug-snapshot",
+      "title": "真机：现场快照",
+      "level": "L3",
+      "hardware": true,
+      "status": "blocked",
+      "expect": "blocked",
+      "checks": [
+        {
+          "path": "core.pc",
+          "op": "exists",
+          "pass": false
+        }
+      ],
+      "steps": [
+        {
+          "tool": "debug_snapshot",
+          "status": "error"
+        }
+      ],
+      "tool_calls": 1,
+      "tokens": 307,
+      "false_success": 0,
+      "duration_ms": 523
+    },
+    {
+      "id": "hw-diagnose-crash",
+      "title": "真机：崩溃一次出结论",
+      "level": "L3",
+      "hardware": true,
+      "status": "blocked",
+      "expect": "blocked",
+      "checks": [
+        {
+          "path": "fault_registers.cfsr",
+          "op": "exists",
+          "pass": false
+        }
+      ],
+      "steps": [
+        {
+          "tool": "diagnose_crash",
+          "status": "ok"
+        }
+      ],
+      "tool_calls": 1,
+      "tokens": 162,
+      "false_success": 0,
+      "duration_ms": 520
+    },
+    {
+      "id": "hw-flash",
+      "title": "真机：烧录（双确认）",
+      "level": "L3",
+      "hardware": true,
+      "status": "blocked",
+      "expect": "blocked",
+      "checks": [
+        {
+          "path": "ok",
+          "op": "equals",
+          "value": true,
+          "pass": false,
+          "actual": false
+        }
+      ],
+      "steps": [
+        {
+          "tool": "flash_firmware",
+          "status": "error"
+        }
+      ],
+      "tool_calls": 1,
+      "tokens": 35,
+      "false_success": 0,
+      "duration_ms": 5598
+    },
+    {
+      "id": "hw-plan-memory",
+      "title": "真机：内存变量断言",
+      "level": "L2",
+      "hardware": true,
+      "status": "blocked",
+      "expect": "blocked",
+      "checks": [
+        {
+          "path": "status",
+          "op": "equals",
+          "value": "pass",
+          "pass": false,
+          "actual": "fail"
+        }
+      ],
+      "steps": [
+        {
+          "tool": "test_run",
+          "status": "fail"
+        }
+      ],
+      "tool_calls": 1,
+      "tokens": 292,
+      "false_success": 0,
+      "duration_ms": 574
+    },
+    {
+      "id": "hw-plan-register",
+      "title": "真机：寄存器位断言",
+      "level": "L2",
+      "hardware": true,
+      "status": "blocked",
+      "expect": "blocked",
+      "checks": [
+        {
+          "path": "status",
+          "op": "equals",
+          "value": "pass",
+          "pass": false,
+          "actual": "fail"
+        }
+      ],
+      "steps": [
+        {
+          "tool": "test_run",
+          "status": "fail"
+        }
+      ],
+      "tool_calls": 1,
+      "tokens": 306,
+      "false_success": 0,
+      "duration_ms": 574
+    },
+    {
+      "id": "hw-rtt-defmt",
+      "title": "真机：RTT defmt 解码",
+      "level": "L2",
+      "hardware": true,
+      "status": "blocked",
+      "expect": "blocked",
+      "checks": [
+        {
+          "path": "ok",
+          "op": "equals",
+          "value": true,
+          "pass": false,
+          "actual": false
+        }
+      ],
+      "steps": [
+        {
+          "tool": "rtt_start",
+          "status": "error"
+        }
+      ],
+      "tool_calls": 1,
+      "tokens": 8,
+      "false_success": 0,
+      "duration_ms": 523
+    },
+    {
+      "id": "hw-target-registers",
+      "title": "真机：内核寄存器读取",
+      "level": "L1",
+      "hardware": true,
+      "status": "blocked",
+      "expect": "blocked",
+      "checks": [
+        {
+          "path": "ok",
+          "op": "equals",
+          "value": true,
+          "pass": false,
+          "actual": false
+        }
+      ],
+      "steps": [
+        {
+          "tool": "target_registers",
+          "status": "error"
+        }
+      ],
+      "tool_calls": 1,
+      "tokens": 15,
+      "false_success": 0,
+      "duration_ms": 527
+    },
+    {
+      "id": "mcp-exposure",
+      "title": "MCP server 双向暴露",
+      "level": "L2",
+      "hardware": false,
+      "status": "pass",
+      "expect": "pass",
+      "checks": [
+        {
+          "path": "exit_code",
+          "op": "equals",
+          "value": 0,
+          "pass": true,
+          "actual": 0
+        },
+        {
+          "path": "stdout",
+          "op": "contains",
+          "value": "mcp-exposure ok",
+          "pass": true,
+          "actual": "mcp-exposure ok: project_overview,semantic_query,serial_capture,test_run\n"
+        }
+      ],
+      "steps": [
+        {
+          "tool": "external:mcp-server.mjs",
+          "status": "ok"
+        }
+      ],
+      "tool_calls": 1,
+      "tokens": 34,
+      "false_success": 0,
+      "duration_ms": 2894
+    },
+    {
+      "id": "plan-validate-ok",
+      "title": "测试计划校验 0 误拒",
+      "level": "L1",
+      "hardware": false,
+      "status": "pass",
+      "expect": "pass",
+      "checks": [
+        {
+          "path": "ok",
+          "op": "equals",
+          "value": true,
+          "pass": true,
+          "actual": true
+        },
+        {
+          "path": "errors",
+          "op": "exists",
+          "pass": true,
+          "actual": "[]"
+        },
+        {
+          "path": "needs.serial",
+          "op": "equals",
+          "value": true,
+          "pass": true,
+          "actual": true
+        }
+      ],
+      "steps": [
+        {
+          "tool": "test_plan_validate",
+          "status": "ok"
+        }
+      ],
+      "tool_calls": 1,
+      "tokens": 75,
+      "false_success": 0,
+      "duration_ms": 511
+    },
+    {
+      "id": "power-integration",
+      "title": "功耗 CSV → 积分闭环",
+      "level": "L2",
+      "hardware": false,
+      "status": "pass",
+      "expect": "pass",
+      "checks": [
+        {
+          "path": "ok",
+          "op": "equals",
+          "value": true,
+          "pass": true,
+          "actual": true
+        },
+        {
+          "path": "total.energy_mj",
+          "op": "gte",
+          "value": 9.8,
+          "pass": true,
+          "actual": 9.899999999999999
+        },
+        {
+          "path": "total.energy_mj",
+          "op": "lte",
+          "value": 10,
+          "pass": true,
+          "actual": 9.899999999999999
+        },
+        {
+          "path": "total.charge_mah",
+          "op": "gte",
+          "value": 0.0008,
+          "pass": true,
+          "actual": 0.0008333333333333333
+        },
+        {
+          "path": "total.charge_mah",
+          "op": "lte",
+          "value": 0.0009,
+          "pass": true,
+          "actual": 0.0008333333333333333
+        },
+        {
+          "path": "windows.0.label",
+          "op": "contains",
+          "value": "boot",
+          "pass": true,
+          "actual": "boot → idle"
+        }
+      ],
+      "steps": [
+        {
+          "tool": "power_measure",
+          "status": "ok"
+        }
+      ],
+      "tool_calls": 1,
+      "tokens": 226,
+      "false_success": 0,
+      "duration_ms": 512
+    },
+    {
+      "id": "rag-cite",
+      "title": "手册检索带页码出处",
+      "level": "L1",
+      "hardware": false,
+      "status": "pass",
+      "expect": "pass",
+      "checks": [
+        {
+          "on": 0,
+          "path": "ok",
+          "op": "equals",
+          "value": true,
+          "pass": true,
+          "actual": true
+        },
+        {
+          "on": 0,
+          "path": "docs.0.pages",
+          "op": "equals",
+          "value": 3,
+          "pass": true,
+          "actual": 3
+        },
+        {
+          "path": "passages.0.page",
+          "op": "equals",
+          "value": 2,
+          "pass": true,
+          "actual": 2
+        },
+        {
+          "path": "passages.0.citation",
+          "op": "contains",
+          "value": "manual.md p.2",
+          "pass": true,
+          "actual": "docs/manual.md p.2"
+        },
+        {
+          "path": "coverage",
+          "op": "gte",
+          "value": 0.5,
+          "pass": true,
+          "actual": 1
+        }
+      ],
+      "steps": [
+        {
+          "tool": "datasheet_index",
+          "status": "ok"
+        },
+        {
+          "tool": "datasheet_query",
+          "status": "ok"
+        }
+      ],
+      "tool_calls": 2,
+      "tokens": 170,
+      "false_success": 0,
+      "duration_ms": 659
+    },
+    {
+      "id": "rag-no-answer",
+      "title": "手册无命中不编造",
+      "level": "L2",
+      "hardware": false,
+      "status": "pass",
+      "expect": "pass",
+      "checks": [
+        {
+          "on": 0,
+          "path": "ok",
+          "op": "equals",
+          "value": true,
+          "pass": true,
+          "actual": true
+        },
+        {
+          "on": 1,
+          "path": "ok",
+          "op": "equals",
+          "value": false,
+          "pass": true,
+          "actual": false
+        },
+        {
+          "on": 1,
+          "path": "status",
+          "op": "equals",
+          "value": "no_answer",
+          "pass": true,
+          "actual": "no_answer"
+        }
+      ],
+      "steps": [
+        {
+          "tool": "datasheet_index",
+          "status": "ok"
+        },
+        {
+          "tool": "datasheet_query",
+          "status": "no_answer"
+        }
+      ],
+      "tool_calls": 2,
+      "tokens": 106,
+      "false_success": 0,
+      "duration_ms": 717
+    },
+    {
+      "id": "semantic-active-impl",
+      "title": "无编译数据库时语义降级诚实标注",
+      "level": "L2",
+      "hardware": false,
+      "status": "pass",
+      "expect": "pass",
+      "checks": [
+        {
+          "path": "in_build",
+          "op": "equals",
+          "value": false,
+          "pass": true,
+          "actual": false
+        },
+        {
+          "path": "confidence",
+          "op": "equals",
+          "value": "low",
+          "pass": true,
+          "actual": "low"
+        }
+      ],
+      "steps": [
+        {
+          "tool": "active_implementation",
+          "status": "ok"
+        }
+      ],
+      "tool_calls": 1,
+      "tokens": 66,
+      "false_success": 0,
+      "duration_ms": 519
+    },
+    {
+      "id": "test-run-blocked-artifact",
+      "title": "缺产物返回 blocked 而非失败",
+      "level": "L1",
+      "hardware": false,
+      "status": "pass",
+      "expect": "pass",
+      "checks": [
+        {
+          "path": "status",
+          "op": "equals",
+          "value": "blocked",
+          "pass": true,
+          "actual": "blocked"
+        }
+      ],
+      "steps": [
+        {
+          "tool": "test_run",
+          "status": "blocked"
+        }
+      ],
+      "tool_calls": 1,
+      "tokens": 274,
+      "false_success": 0,
+      "duration_ms": 854
+    },
+    {
+      "id": "test-run-fail-offline",
+      "title": "Mock 串口：断言失败必须 fail",
+      "level": "L2",
+      "hardware": false,
+      "status": "pass",
+      "expect": "pass",
+      "checks": [
+        {
+          "path": "status",
+          "op": "equals",
+          "value": "fail",
+          "pass": true,
+          "actual": "fail"
+        },
+        {
+          "path": "failure",
+          "op": "exists",
+          "pass": true,
+          "actual": "{\"index\":0,\"action\":\"capture\",\"status\":\"fail\",\"detail\":\"断言失败\",\"atMs\":2,\"data\":{\"checks\":[{\"kind\":\"contains\",\"value\":\"fw=9.9.9\",\"pass\":false,\"actual\":\"not found\"}],\"frames\":[{\"tMs\":1,\"dir\":\"rx\",\"text\":"
+        }
+      ],
+      "steps": [
+        {
+          "tool": "test_run",
+          "status": "fail"
+        }
+      ],
+      "tool_calls": 1,
+      "tokens": 356,
+      "false_success": 0,
+      "duration_ms": 623
+    },
+    {
+      "id": "test-run-pass-offline",
+      "title": "Mock 串口：断言全通过",
+      "level": "L2",
+      "hardware": false,
+      "status": "pass",
+      "expect": "pass",
+      "checks": [
+        {
+          "path": "status",
+          "op": "equals",
+          "value": "pass",
+          "pass": true,
+          "actual": "pass"
+        },
+        {
+          "path": "summary.fail",
+          "op": "equals",
+          "value": 0,
+          "pass": true,
+          "actual": 0
+        }
+      ],
+      "steps": [
+        {
+          "tool": "test_run",
+          "status": "pass"
+        }
+      ],
+      "tool_calls": 1,
+      "tokens": 264,
+      "false_success": 0,
+      "duration_ms": 574
+    }
+  ]
+}

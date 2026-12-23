@@ -1,6 +1,11 @@
 ---
 name: rtos-debug
 description: Use when 排查 FreeRTOS / Zephyr / RT-Thread 等 RTOS 问题：任务卡死、看门狗复位、栈溢出、优先级反转、中断里调用非 FromISR API、tick 不前进、队列/信号量阻塞、实时性抖动或调度异常。
+platforms: [freertos, zephyr, rt-thread]
+applies_when: RTOS 卡死、栈溢出、优先级反转与 ISR 安全排查时
+verified_on: "2026-12 · 内置技能基线（通用经验，未逐板复验）"
+confidence: medium
+version: 2
 metadata:
   version: "1.0.0"
   owner: embedagent
@@ -47,3 +52,8 @@ metadata:
 ## 输出
 
 一句话结论（根因 + 关键证据）→ 证据表（日志/寄存器/计数/水位）→ 一个最小验证动作；未验证项标 `[待实测]`。
+
+## 完成判据
+
+- 卡死/栈溢出/优先级问题有运行时证据（栈水位、任务状态、日志）。
+- 修复后长时间运行稳定，无新增看门狗复位。

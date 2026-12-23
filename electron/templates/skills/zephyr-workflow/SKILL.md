@@ -1,6 +1,12 @@
 ---
 name: zephyr-workflow
 description: Use when 开发或排查 Zephyr RTOS 工程：west build/flash/debug/attach、board target、devicetree overlay 与 pinctrl、prj.conf/Kconfig 与 menuconfig、sysbuild/MCUboot 多镜像、twister 测试、LTO/优化与 RAM/Flash 报告。
+platforms: [zephyr]
+peripherals: [gpio, uart, i2c, spi]
+applies_when: Zephyr 工程的 west 构建、DTS overlay、Kconfig 与 twister 流程时
+verified_on: "2026-12 · 内置技能基线（通用经验，未逐板复验）"
+confidence: medium
+version: 2
 metadata:
   version: "1.0.0"
   owner: embedagent
@@ -44,3 +50,8 @@ metadata:
 
 - `west flash`/调试器可能改写真实芯片：默认由人执行；自动执行用 `flash_firmware`（`confirm:"FLASH"` + 审批）。
 - 修改 `prj.conf`/DTS 后必须重新构建并确认生成的配置（不要只改 build 目录里的生成文件）；结论标 `[实测]/[理论]/[待实测]`。
+
+## 完成判据
+
+- west build 通过，烧录后串口有预期日志。
+- DTS overlay/prj.conf 变更已复核，无未解释的 Kconfig 冲突。

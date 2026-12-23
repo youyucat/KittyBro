@@ -71,11 +71,14 @@ function nearestPoint(points: ChartPoint[], t: number): ChartPoint | null {
  * 固定时间窗滚动显示，自动 Y 轴量程，多通道不同颜色。
  * 交互：滚轮缩放时间轴、拖动平移回看、双击复位、悬停十字线读数。
  */
-export const LineChart = React.memo(function LineChart({ series, windowMs, height = 280, emptyHint }: {
+export const LineChart = React.memo(function LineChart({ series, windowMs, height = 280, emptyHint, selectable, selection, onSelectRange }: {
   series: ChartSeries[];
   windowMs: number;
   height?: number;
   emptyHint?: string;
+  selectable?: boolean;
+  selection?: { t0: number; t1: number } | null;
+  onSelectRange?: (r: { t0: number; t1: number } | null) => void;
 }) {
   const { ref, width } = useWidth<HTMLDivElement>(820);
   const padL = 54;
@@ -88,6 +91,8 @@ export const LineChart = React.memo(function LineChart({ series, windowMs, heigh
   const [offset, setOffset] = useState(0);
   const [hover, setHover] = useState<{ x: number; y: number; t: number; items: { key: string; name: string; color: string; v: number }[] } | null>(null);
   const dragRef = useRef<{ x: number; offset: number; moved: boolean } | null>(null);
+  const selRef = useRef<{ x0: number; t0: number; t1: number; moved: boolean } | null>(null);
+  const [dragSel, setDragSel] = useState<{ t0: number; t1: number } | null>(null);
   const effWindow = Math.max(100, windowMs * zoom);
 
   /* 滚轮缩放（非 passive，阻止页面滚动） */
@@ -164,6 +169,17 @@ export const LineChart = React.memo(function LineChart({ series, windowMs, heigh
 
   const onPointerDown = (e: React.PointerEvent) => {
     if (!geo || e.button !== 0) return;
+    if (selectable && onSelectRange) {
+      const el = e.currentTarget as HTMLElement;
+      const rect = el.getBoundingClientRect();
+      const x = Math.max(padL, Math.min(padL + plotW, e.clientX - rect.left));
+      const t = geo.tStart + ((x - padL) / plotW) * geo.effWindow;
+      selRef.current = { x0: x, t0: t, t1: t, moved: false };
+      setDragSel({ t0: t, t1: t });
+      setHover(null);
+      try { e.currentTarget.setPointerCapture(e.pointerId); } catch (_e) { /* ignore */ }
+      return;
+    }
     dragRef.current = { x: e.clientX, offset, moved: false };
     try { e.currentTarget.setPointerCapture(e.pointerId); } catch (_e) { /* ignore */ }
   };
@@ -172,6 +188,16 @@ export const LineChart = React.memo(function LineChart({ series, windowMs, heigh
     if (!geo) return;
     const el = e.currentTarget as HTMLElement;
     const rect = el.getBoundingClientRect();
+    if (selRef.current) {
+      const s = selRef.current;
+      const x = Math.max(padL, Math.min(padL + plotW, e.clientX - rect.left));
+      if (Math.abs(x - s.x0) > 2) s.moved = true;
+      const t = geo.tStart + ((x - padL) / plotW) * geo.effWindow;
+      s.t1 = t;
+      setDragSel({ t0: Math.min(s.t0, t), t1: Math.max(s.t0, t) });
+      setHover(null);
+      return;
+    }
     if (dragRef.current) {
       const dx = e.clientX - dragRef.current.x;
       if (Math.abs(dx) > 1) dragRef.current.moved = true;
@@ -195,6 +221,19 @@ export const LineChart = React.memo(function LineChart({ series, windowMs, heigh
   };
 
   const onPointerUp = (e: React.PointerEvent) => {
+    if (selRef.current) {
+      const s = selRef.current;
+      selRef.current = null;
+      setDragSel(null);
+      try { e.currentTarget.releasePointerCapture(e.pointerId); } catch (_e) { /* ignore */ }
+      if (onSelectRange) {
+        const t0 = Math.min(s.t0, s.t1), t1 = Math.max(s.t0, s.t1);
+        const minSpan = geo ? Math.max(20, geo.effWindow * 0.005) : 20;
+        if (s.moved && t1 - t0 > minSpan) onSelectRange({ t0, t1 });
+        else onSelectRange(null);
+      }
+      return;
+    }
     if (!dragRef.current) return;
     const moved = dragRef.current.moved;
     dragRef.current = null;
@@ -202,6 +241,7 @@ export const LineChart = React.memo(function LineChart({ series, windowMs, heigh
     if (moved) setHover(null);
   };
 
+  const activeSel = (dragSel || selection) && geo ? (dragSel || selection) : null;
   const viewActive = zoom !== 1 || offset > 1;
   const tipLeft = hover ? Math.max(padL, Math.min(width - 168, hover.x + 12)) : 0;
   const tipTop = hover ? Math.max(4, Math.min(height - 70, hover.y - 8)) : 0;
@@ -218,7 +258,7 @@ export const LineChart = React.memo(function LineChart({ series, windowMs, heigh
           <svg
             width={width}
             height={height}
-            className="block select-none overflow-visible cursor-crosshair"
+            className={`block select-none overflow-visible ${selectable ? 'cursor-col-resize' : 'cursor-crosshair'}`}
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}
             onPointerUp={onPointerUp}
@@ -240,6 +280,24 @@ export const LineChart = React.memo(function LineChart({ series, windowMs, heigh
                 </text>
               </g>
             ))}
+            {/* 选区高亮（框选区间 → 问 AI） */}
+            {activeSel && (() => {
+              const sx0 = geo.xOf(activeSel.t0);
+              const sx1 = geo.xOf(activeSel.t1);
+              if (sx1 - sx0 < 1) return null;
+              const dur = Math.max(0, (activeSel.t1 - activeSel.t0) / 1000);
+              return (
+                <g pointerEvents="none">
+                  <rect x={sx0} y={padT} width={sx1 - sx0} height={plotH} fill="#0071e3" fillOpacity={0.10} />
+                  <line x1={sx0} x2={sx0} y1={padT} y2={padT + plotH} stroke="#0071e3" strokeWidth={1.3} strokeDasharray="3 2" />
+                  <line x1={sx1} x2={sx1} y1={padT} y2={padT + plotH} stroke="#0071e3" strokeWidth={1.3} strokeDasharray="3 2" />
+                  <rect x={Math.min(sx0 + 4, width - 110)} y={padT + 4} width={104} height={17} rx={8} fill="#0071e3" fillOpacity={0.92} />
+                  <text x={Math.min(sx0 + 4, width - 110) + 52} y={padT + 16} textAnchor="middle" fontSize={9.5} fill="#fff" className="mono-num">
+                    选中 {dur >= 10 ? dur.toFixed(1) : dur.toFixed(2)}s
+                  </text>
+                </g>
+              );
+            })()}
             {/* 波形 */}
             {geo.lines.map((l) => (
               <g key={l.key}>
@@ -289,7 +347,9 @@ export const LineChart = React.memo(function LineChart({ series, windowMs, heigh
                 <button type="button" onClick={resetView} className="px-1.5 py-[1px] rounded bg-black/[0.05] hover:bg-black/[0.09] text-subink hover:text-ink">复位</button>
               </>
             ) : (
-              <span className="opacity-0 hover:opacity-100 transition-opacity">滚轮缩放 · 拖动回看 · 双击复位</span>
+              <span className={selectable ? 'text-accent/80' : 'opacity-0 hover:opacity-100 transition-opacity'}>
+                {selectable ? '框选模式：拖动选择区间' : '滚轮缩放 · 拖动回看 · 双击复位'}
+              </span>
             )}
           </div>
         </>

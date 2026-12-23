@@ -1,6 +1,12 @@
 ---
 name: firmware-security
 description: Use when 需要做嵌入式固件安全加固或排查安全配置：读保护 RDP/调试口锁定、Option Bytes、安全启动与签名固件、Flash 写保护、密钥/OTP 存储、MPU/TrustZone 隔离、固件回滚保护，或评估/避免刷错配置把芯片锁死（变砖）。
+platforms: [any]
+peripherals: [flash]
+applies_when: 读保护/写保护、安全启动、密钥与防变砖策略设计或审查时
+verified_on: "2026-12 · 内置技能基线（通用经验，未逐板复验）"
+confidence: medium
+version: 2
 metadata:
   version: "1.0.0"
   owner: embedagent
@@ -47,3 +53,8 @@ metadata:
 - **先读后写**：修改 Option Bytes/RDP/WRP 前备份当前配置并记录原始值；先确认恢复路径（BOOT 引脚、系统 Bootloader、备份固件）。
 - 不可逆操作（如 RDP Level 2）必须由用户确认并书面记录风险；不要为了“更安全”擅自开启。
 - 安全相关改动后保留可回滚的测试固件与解锁说明；验证结论区分 `[实测]/[理论]/[待实测]`。
+
+## 完成判据
+
+- 保护配置已核对并记录，调试口保留策略明确。
+- 不触发变砖红线；备份/恢复路径可用。

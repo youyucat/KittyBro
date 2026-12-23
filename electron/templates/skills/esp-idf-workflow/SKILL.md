@@ -1,6 +1,12 @@
 ---
 name: esp-idf-workflow
 description: Use when 开发或排查 ESP32/ESP32-S3/C3/C6/H2/C2 的 ESP-IDF 工程：idf.py set-target/build/menuconfig/size/flash/monitor/erase-flash、sdkconfig 与 sdkconfig.defaults、分区表/组件、WiFi/BLE/FreeRTOS 配置、core dump、回归测试与 CI 构建。
+platforms: [esp-idf, esp32]
+peripherals: [uart, wifi, flash]
+applies_when: ESP-IDF 工程的构建、menuconfig、分区表、烧录监视与 core dump 排查时
+verified_on: "2026-12 · 内置技能基线（通用经验，未逐板复验）"
+confidence: medium
+version: 2
 metadata:
   version: "1.0.0"
   owner: embedagent
@@ -46,3 +52,8 @@ metadata:
 
 - 烧录/擦除/改 eFuse 与 Flash 加密由人执行或显式 `flash_firmware`（双确认）；改 eFuse/安全配置前确认不可逆风险（见 `firmware-security`）。
 - 不要手动改 `build/` 下生成文件；改 `sdkconfig.defaults` 或组件源码后重新构建并留证据。
+
+## 完成判据
+
+- idf.py build 通过；烧录后 monitor 出现预期启动日志。
+- 分区表/sdkconfig 变更已复核，size 无溢出。

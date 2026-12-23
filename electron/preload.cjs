@@ -136,6 +136,13 @@ contextBridge.exposeInMainWorld('api', {
   onAgentQuestionDone: (cb) => sub('agent-question-done', cb),
   onSessionPlan: (cb) => sub('session-plan', cb),
   commandsList: () => ipcRenderer.invoke('commands:list'),
+  /* 固件引擎（dsh-firmware 移植层）：统一走 fw:tool 白名单入口，界面与模型共用同一实现 */
+  fwInfo: () => ipcRenderer.invoke('fw:info'),
+  fwTools: () => ipcRenderer.invoke('fw:tools'),
+  fwTool: (name, args) => ipcRenderer.invoke('fw:tool', { name, args }),
+  fwJobs: (id) => ipcRenderer.invoke('fw:jobs', { id }),
+  fwJobCancel: (id, reason) => ipcRenderer.invoke('fw:job-cancel', { id, reason }),
+  onFwJob: (cb) => sub('fw-job', cb),
   accountGet: () => ipcRenderer.invoke('account:get'),
   accountSetClientId: (clientId) => ipcRenderer.invoke('account:set-client-id', { clientId }),
   accountSetOAuth: (clientId, clientSecret) => ipcRenderer.invoke('account:set-oauth', { clientId, clientSecret }),

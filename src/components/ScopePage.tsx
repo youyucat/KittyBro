@@ -4,6 +4,7 @@ import { colorFor, extractNumber, fmtValue } from '../lib/wave';
 import { LineChart } from './Chart';
 import { StatPill } from './DebugCommon';
 import { IconDownload, IconPause, IconPlay, IconPlus, IconTrash, IconX } from './Icons';
+import { queuePrompt } from '../lib/ask';
 
 interface ScopeChannel {
   id: string;
@@ -68,6 +69,9 @@ export default function ScopePage({ ctx }: { ctx: EmbedCtx }) {
   const [samples, setSamples] = useState<Record<string, SamplePoint[]>>({});
   const [symbols, setSymbols] = useState<ElfSymbolBrief[]>([]);
   const [sampleErr, setSampleErr] = useState('');
+  const [selectMode, setSelectMode] = useState(false);
+  const [selRange, setSelRange] = useState<{ t0: number; t1: number } | null>(null);
+  const [selQuestion, setSelQuestion] = useState('');
 
   const channelsRef = useRef(channels);
   const windowRef = useRef(windowSec * 1000);
@@ -236,7 +240,86 @@ export default function ScopePage({ ctx }: { ctx: EmbedCtx }) {
   };
   const totalPoints = useMemo(() => Object.values(samples).reduce((a, arr) => a + arr.length, 0), [samples]);
 
-  const clearSamples = () => { setSamples({}); setSampleErr(''); };
+  const clearSamples = () => { setSamples({}); setSampleErr(''); setSelRange(null); setSelectMode(false); };
+
+  /* 波形选区统计：选区内的通道 min/max/avg/首末值/变化量，以及“问 AI”引用块 */
+  const fmtNum = (v: number) => {
+    if (!Number.isFinite(v)) return '—';
+    if (Number.isInteger(v)) return String(v);
+    return Math.abs(v) >= 100 ? v.toFixed(1) : v.toFixed(4).replace(/0+$/, '').replace(/\.$/, '');
+  };
+  const selStats = useMemo(() => {
+    if (!selRange) return null;
+    const { t0, t1 } = selRange;
+    const chs = channels.filter((c) => c.visible);
+    const items = [] as { ch: ScopeChannel; pts: { t: number; v: number }[]; min: number; max: number; avg: number; first: number; last: number; delta: number; freqHz: number | null }[];
+    let total = 0;
+    for (const ch of chs) {
+      const pts = (samples[ch.id] || []).filter((p) => p.t >= t0 && p.t <= t1 && Number.isFinite(p.v));
+      if (!pts.length) continue;
+      total += pts.length;
+      let min = pts[0].v, max = pts[0].v, sum = 0;
+      for (const p of pts) { if (p.v < min) min = p.v; if (p.v > max) max = p.v; sum += p.v; }
+      let freqHz: number | null = null;
+      if (pts.length >= 4 && max - min > 1e-9) {
+        const mid = (max + min) / 2;
+        let cross = 0;
+        for (let i = 1; i < pts.length; i++) {
+          const a = pts[i - 1].v - mid, b = pts[i].v - mid;
+          if ((a <= 0 && b > 0) || (a >= 0 && b < 0)) cross++;
+        }
+        const durSec = Math.max(1e-6, (pts[pts.length - 1].t - pts[0].t) / 1000);
+        if (cross >= 2) freqHz = cross / 2 / durSec;
+      }
+      items.push({ ch, pts, min, max, avg: sum / pts.length, first: pts[0].v, last: pts[pts.length - 1].v, delta: pts[pts.length - 1].v - pts[0].v, freqHz });
+    }
+    return { t0, t1, durMs: Math.max(0, t1 - t0), total, items };
+  }, [selRange, channels, samples]);
+
+  const buildSelectionPrompt = (question: string): string => {
+    if (!selStats || !selStats.items.length) return '';
+    const fmtTime = (t: number) => new Date(t).toLocaleString('zh-CN', { hour12: false });
+    const lines: string[] = [];
+    lines.push('【波形选区引用】');
+    lines.push(`来源：软件示波器 · 通道 ${selStats.items.length}/${channels.filter((c) => c.visible).length}`);
+    lines.push(`选中区间：${fmtTime(selStats.t0)} → ${fmtTime(selStats.t1)}（持续 ${fmtNum(selStats.durMs)} ms，共 ${selStats.total} 个采样点）`);
+    lines.push('通道统计：');
+    for (const it of selStats.items) {
+      const srcDesc = it.ch.source === 'serial'
+        ? `串口数值${it.ch.serialKey ? ` key=${it.ch.serialKey}` : ''}${it.ch.serialIndex ? ` #${it.ch.serialIndex}` : ''}`
+        : `目标变量 ${it.ch.symbol || it.ch.address || ''}${it.ch.type ? ` (${it.ch.type})` : ''}`;
+      const freq = it.freqHz != null ? `，估算过零频率≈${fmtNum(it.freqHz)} Hz` : '';
+      lines.push(`- ${it.ch.name}（${srcDesc}）：n=${it.pts.length}, min=${fmtNum(it.min)}, max=${fmtNum(it.max)}, avg=${fmtNum(it.avg)}, 首=${fmtNum(it.first)}, 末=${fmtNum(it.last)}, Δ=${it.delta >= 0 ? '+' : ''}${fmtNum(it.delta)}${freq}`);
+    }
+    lines.push('选区数据摘录（每通道最多 12 点，t 为相对选区起点 ms）：');
+    for (const it of selStats.items) {
+      const maxPts = 12;
+      const step = Math.max(1, Math.ceil(it.pts.length / maxPts));
+      const sampled: string[] = [];
+      for (let i = 0; i < it.pts.length && sampled.length < maxPts; i += step) {
+        const p = it.pts[i];
+        sampled.push(`${Math.round(p.t - selStats.t0)}ms:${fmtNum(p.v)}`);
+      }
+      lines.push(`- ${it.ch.name}: ${sampled.join('  ')}${it.pts.length > maxPts ? '  …' : ''}`);
+    }
+    const q = question.trim() || '请分析这段波形：有没有异常、趋势、周期性或采样问题？结合嵌入式调试给出判断、依据和下一步建议。';
+    lines.push(`问题：${q}`);
+    return lines.join('\n');
+  };
+
+  const askSelection = (autoSend: boolean) => {
+    const prompt = buildSelectionPrompt(selQuestion);
+    if (!prompt) { ctx.toast('选区范围内没有采样点，请框选有数据的区间'); return; }
+    if (autoSend) {
+      ctx.setView('agent');
+      void ctx.sendMessage(prompt);
+    } else {
+      queuePrompt(prompt);
+      ctx.setView('agent');
+    }
+    setSelRange(null);
+    setSelectMode(false);
+  };
 
   const exportCsv = () => {
     if (!channels.length) { ctx.toast('没有通道可导出'); return; }
@@ -301,6 +384,13 @@ export default function ScopePage({ ctx }: { ctx: EmbedCtx }) {
         </button>
         <button className="btn-ghost !py-1 !px-2 !text-[10.5px]" onClick={clearSamples}>清空</button>
         <button className="btn-ghost !py-1 !px-2 !text-[10.5px]" onClick={exportCsv} title="导出所有通道采样数据为 CSV"><IconDownload size={11} />导出 CSV</button>
+        <button
+          className={`${selectMode ? 'btn-primary' : 'btn-soft'} !py-1 !px-2.5 !text-[10.5px]`}
+          onClick={() => { setSelectMode((v) => !v); setSelRange(null); }}
+          title="在波形上拖动框选一段区间，可让 AI 分析波形 / 继续提问"
+        >
+          {selectMode ? '框选中…' : '框选提问'}
+        </button>
         <div className="ml-auto flex items-center gap-1.5">
           <StatPill label="通道" value={visibleChannels.length + '/' + channels.length} tone="blue" />
           <StatPill label="采样点" value={totalPoints} />
@@ -336,9 +426,39 @@ export default function ScopePage({ ctx }: { ctx: EmbedCtx }) {
           windowMs={windowSec * 1000}
           height={300}
           emptyHint={running ? '正在等待采样数据…（目标变量需先连接探针；串口数值需串口有数字输出）' : '点击「开始采样」滚动显示实时波形'}
+          selectable={selectMode}
+          selection={selRange}
+          onSelectRange={(r) => { setSelRange(r); if (r) setSelectMode(false); }}
         />
+        {selStats && selRange && (
+          <div className="mt-2.5 rounded-[12px] border border-accent/25 bg-accent/[0.045] px-3 py-2.5">
+            <div className="flex flex-wrap items-center gap-2 mb-1.5">
+              <span className="chip bg-accent/[0.12] text-accent">已框选 {(selStats.durMs / 1000).toFixed(2)}s</span>
+              <span className="text-[10px] text-subink/75 mono-num">{new Date(selStats.t0).toLocaleTimeString('zh-CN', { hour12: false })} → {new Date(selStats.t1).toLocaleTimeString('zh-CN', { hour12: false })}</span>
+              {selStats.items.map((it) => (
+                <span key={it.ch.id} className="inline-flex items-center gap-1 text-[10px] text-ink/80 rounded-full bg-white/80 border border-black/[0.06] px-2 py-[2px]">
+                  <span className="w-1.5 h-1.5 rounded-full" style={{ background: it.ch.color }} />
+                  <span className="max-w-[110px] truncate">{it.ch.name}</span>
+                  <span className="mono-num text-subink/75">min {fmtNum(it.min)} · max {fmtNum(it.max)}{it.freqHz != null ? ` · ≈${fmtNum(it.freqHz)}Hz` : ''}</span>
+                </span>
+              ))}
+              <button className="ml-auto text-[10px] text-subink hover:text-ink" onClick={() => { setSelRange(null); setSelectMode(false); }}>清除选区</button>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <input
+                className="field !py-1.5 !px-2.5 !text-[11px] flex-1 min-w-[180px]"
+                placeholder="针对这段波形提问（例如：这段周期性抖动是什么原因？）；留空则让 AI 分析异常与趋势"
+                value={selQuestion}
+                onChange={(e) => setSelQuestion(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); askSelection(true); } }}
+              />
+              <button className="btn-primary !py-1.5 !px-3 !text-[11px]" onClick={() => askSelection(true)}>问 AI</button>
+              <button className="btn-soft !py-1.5 !px-2.5 !text-[11px]" onClick={() => askSelection(false)} title="把选区统计与数据摘录填入输入框，稍后自己补充问题再发送">填入输入框</button>
+            </div>
+          </div>
+        )}
         <div className="mt-2 flex items-center justify-between gap-2 text-[9.5px] text-subink/55">
-          <span>采样仅来自真实数据：目标内存轮询 / 串口文本数值；FireWater/JustFloat 协议波形在「设备 → 协议波形」中实时解析。</span>
+          <span>采样仅来自真实数据：目标内存轮询 / 串口文本数值；点「框选提问」可在波形上拖选区间，把统计与数据摘录发给 AI。</span>
           {sampleErr && <span className="text-[#b06a00] truncate max-w-[320px]" title={sampleErr}>{sampleErr}</span>}
           {serialStatus.open && <span className="shrink-0">串口 {serialStatus.path} @ {serialStatus.baud}</span>}
         </div>

@@ -1,6 +1,12 @@
 ---
 name: embedded-bringup
 description: Use when 新板、新外设或新固件首次上电/首次连接，需要核对供电、时钟、引脚、调试链路、串口观测，并按“只供电→最小固件→单外设→闭环”分级使能。
+platforms: [any]
+peripherals: [gpio, uart, swd]
+applies_when: 新板/新外设首次上电、无输出或枚举不到设备时
+verified_on: "2026-12 · 内置技能基线（通用经验，未逐板复验）"
+confidence: medium
+version: 2
 metadata:
   version: "1.0.0"
   owner: embedagent
@@ -49,3 +55,8 @@ metadata:
 ## 输出
 
 体检表（供电/时钟/调试链路/串口/外设/版本），每项写 `[实测]` 结果与未通过项；最后给一个最小下一步。
+
+## 完成判据
+
+- 供电/时钟/调试链路/串口逐级验证通过。
+- 最小固件可复现启动日志，再按单外设闭环逐个使能。

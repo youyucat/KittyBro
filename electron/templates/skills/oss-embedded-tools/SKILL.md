@@ -1,6 +1,11 @@
 ---
 name: oss-embedded-tools
 description: Use when 需要选择或组合开源嵌入式工具链与调试/仿真/分析工具：OpenOCD、pyOCD、probe-rs、stlink-tools、PlatformIO、Zephyr west、ESP-IDF、CMSIS-Pack、QEMU/Renode 仿真、sigrok 逻辑分析仪、RTT、ccache、GCC binutils/cppcheck/clangd 等；快速定位本机已装工具并给出命令。
+platforms: [any]
+applies_when: 选型开源工具（OpenOCD/pyOCD/sigrok/QEMU 等）或替代商业工具时
+verified_on: "2026-12 · 内置技能基线（通用经验，未逐板复验）"
+confidence: medium
+version: 2
 metadata:
   version: "1.0.0"
   owner: embedagent
@@ -44,3 +49,8 @@ metadata:
 
 - 同一架构优先统一工具链版本与浮点 ABI（soft/hard）；混用会导致链接/运行异常。
 - 工具输出为证据，命令要可复现；固件烧录、Option Bytes、读保护操作默认由人确认。
+
+## 完成判据
+
+- 所选工具在本机可执行并给出真实输出。
+- 替代方案、许可与维护状态已说明。

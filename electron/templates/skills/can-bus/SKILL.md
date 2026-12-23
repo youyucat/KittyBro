@@ -1,6 +1,12 @@
 ---
 name: can-bus
 description: Use when 需要调试或实现 CAN / CAN FD：位定时与采样点计算、终端电阻与收发器、回环/静默模式自测、过滤器与 FIFO/DMA、错误帧/Bus-Off/错误计数、波特率不一致、Linux SocketCAN candump/cansend 或逻辑分析仪 sigrok 解码。
+platforms: [stm32, esp32, zephyr]
+peripherals: [can]
+applies_when: CAN/CAN FD 无法通信、位定时/采样点、Bus-Off 或过滤器排查时
+verified_on: "2026-12 · 内置技能基线（通用经验，未逐板复验）"
+confidence: medium
+version: 2
 metadata:
   version: "1.0.0"
   owner: embedagent
@@ -46,3 +52,8 @@ metadata:
 
 - 固定波特率、负载与发送周期，记录错误计数/丢帧/延迟作为 `[实测]` 证据；一次只改一个参数（位定时/终端/过滤）。
 - 对接真实车辆/执行器总线前确认安全范围与后果；不明确协议帧不要盲发（参考安全边界）。
+
+## 完成判据
+
+- 回环或双节点收到预期 ID/DLC 数据；错误计数不增长。
+- 位定时与采样点符合目标（peripheral_calc + 实测/分析仪证据）。

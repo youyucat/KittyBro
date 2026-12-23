@@ -1,6 +1,12 @@
 ---
 name: mcs51-workflow
 description: Use when 开发或排查 8051（MCS-51）单片机：AT89C51/C52/S52、STC89/STC12/STC15/STC8、WCH CH55x、Nuvoton N76E003/MS51、Silicon Labs C8051F；涉及 SDCC/Keil C51 编译、12T/1T 时序、data/idata/xdata/code 存储模型、SFR/位寻址、中断向量、STC 串口 ISP 冷启动(stcgal/STC-ISP)、CH55x USB ISP(wchisp)、AT89 ISP/编程器与 Nuvoton Nu-Link。
+platforms: [mcs51, 8051]
+mcu_family: [STC89, STC15, AT89, N76]
+applies_when: 8051（SDCC/Keil C51）、STC 串口 ISP、CH55x 工程开发与排查时
+verified_on: "2026-12 · 内置技能基线（通用经验，未逐板复验）"
+confidence: medium
+version: 2
 metadata:
   version: "1.0.0"
   owner: embedagent
@@ -59,3 +65,8 @@ sdcc -mmcs51 --model-small main.c -o main.ihx
 - 5V 器件与 3.3V USB-TTL 电平不匹配；串口 TX/RX 未交叉或未共地。
 - STC 下载需要“断电→点击下载→上电”，直接复位或不断电常握手失败。
 - 中断函数使用非 `reentrant` 函数/浮点在 8051 上开销巨大，优先定点与查表。
+
+## 完成判据
+
+- 构建通过，烧录后串口/IO 行为符合预期。
+- 存储器模型与 SFR/位操作使用一致，时序按 12T/1T 核对。

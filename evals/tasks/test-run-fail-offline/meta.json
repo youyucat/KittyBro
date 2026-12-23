@@ -1,0 +1,32 @@
+{
+  "id": "test-run-fail-offline",
+  "title": "Mock 串口：断言失败必须 fail",
+  "level": "L2",
+  "hardware": false,
+  "expect": "pass",
+  "fixture": "cmake-stm32",
+  "serial": {
+    "default_lines": [
+      "fw=1.2.3 OK"
+    ]
+  },
+  "script": [
+    {
+      "tool": "test_run",
+      "args": {
+        "name": "wrong-banner"
+      }
+    }
+  ],
+  "checks": [
+    {
+      "path": "status",
+      "op": "equals",
+      "value": "fail"
+    },
+    {
+      "path": "failure",
+      "op": "exists"
+    }
+  ]
+}

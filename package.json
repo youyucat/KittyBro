@@ -20,6 +20,9 @@
     "start": "electron .",
     "electron:dev": "npm run build && electron .",
     "typecheck": "tsc --noEmit",
+    "mcp:serve": "node electron/mcp-server.cjs",
+    "mcp:http": "node electron/mcp-server.cjs --http 7331",
+    "bench:serve": "node electron/bench-server.cjs",
     "engine:build": "cargo build --release --manifest-path native/ea-engine/Cargo.toml",
     "prepare:dist": "npm run engine:build && npm run build",
     "dist:dir": "npm run build && electron-builder --win dir --x64 --publish never",
@@ -63,7 +66,8 @@
       }
     ],
     "asarUnpack": [
-      "node_modules/@serialport/bindings-cpp/**/*"
+      "node_modules/@serialport/bindings-cpp/**/*",
+      "electron/vendor/**/*"
     ],
     "compression": "normal",
     "win": {

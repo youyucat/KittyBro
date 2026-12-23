@@ -1,6 +1,11 @@
 ---
 name: memory-optimization
 description: Use when 需要核对或优化 MCU 的 Flash/RAM 占用、分析 ELF/MAP 段与符号大小、解决 region overflow 链接失败、评估 printf/浮点库/堆开销、检查栈溢出风险或做改动前后内存增量对比。
+platforms: [any]
+applies_when: Flash/RAM 超预算、需要看段与 Top 符号、减少 printf/浮点开销时
+verified_on: "2026-12 · 内置技能基线（通用经验，未逐板复验）"
+confidence: medium
+version: 2
 metadata:
   version: "1.0.0"
   owner: embedagent
@@ -43,3 +48,8 @@ metadata:
 
 - 账本表：Flash used/cap/%、RAM used/cap/%、Top 5 符号、与上次对比增量。
 - 结论分 `[实测]`（ELF 统计）/`[理论]`（优化预估）/`[待实测]`（栈高水位、运行期峰值）。
+
+## 完成判据
+
+- Flash/RAM 占用与预算有对比数据，增量来源（段/符号）已定位。
+- 无 region overflow，复测通过。

@@ -27,14 +27,24 @@ export const SKILL_SUMMARIES: Record<string, string> = {
   'probe-troubleshooting': '调试探针与 OpenOCD 配置排查：ST-Link/J-Link/CMSIS-DAP/XDS110、interface/target 脚本、openocd.cfg、接线供电与保护位',
   'schematic-pin-analysis': '原理图分析与引脚精准识别：KiCad XML 网表/Eagle .sch（精确 100%）、KiCad 6 .kicad_sch（几何推断），自动分类 UART/I2C/SPI/CAN/USB/ADC/PWM/GPIO/SWD，与 CubeMX 固件交叉校验',
   'greenfield-bootstrap': '空工程自主启动：模型主导环境探测→框架选型（CMake/PlatformIO/ESP-IDF/Zephyr/Arduino）→创建最小工程→project_update 写配置→构建诊断闭环→烧录验证',
+  'stm32-workflow': 'STM32 全流程硬规范（dsh-firmware 引擎）：红线（只写 USER CODE / .ioc 事务 / 烧录调试分开 / 不关 Serial Wire）、三层工程结构、外设未生效的 oracle 诊断与自检清单',
+  'esp32-workflow': 'ESP32（ESP-IDF）全流程硬规范：main 入口、app_/svc_/drv_ 三层组件、FreeRTOS/ISR、sdkconfig 与分区事务、build→flash→logs 验收边界',
+  'gpio-blink': '最小 GPIO 输出闭环：时钟→模式→输出→回读→测量，LED 不亮/电平不符的排查顺序',
+  'adc-sampling': 'ADC 采样可信化：参考电压、通道映射、采样时间与源阻抗、DMA 溢出与滤波',
+  'uart-console': '最小可靠串口控制台：波特率误差、帧边界、环形缓冲与非阻塞发送',
+  'pwm-output': 'PWM 输出闭环：定时器时钟、PSC/ARR、通道模式、引脚复用与死区/极性',
+  'i2c-bus-recovery': 'I2C 死锁与恢复：SDA 被拉低、clock stretching、上拉/电平和 9 时钟恢复序列',
+  'spi-timing': 'SPI 时序排查：CPOL/CPHA、位序、片选边界、时钟上限与 DMA 对齐',
+  'one-wire': '单总线（1-Wire/DS18B20）时序与枚举：上拉、时隙、中断延迟与寄生供电',
+  'usb-cdc-bringup': 'USB CDC 最小闭环：48MHz 时钟、描述符、端点 FIFO 与主机侧枚举',
 };
 
 export type SkillCat = 'core' | 'deep' | 'plat' | 'safe';
 
 export function skillCategory(name: string): SkillCat {
   if (name === 'firmware-security') return 'safe';
-  if (['esp-idf-workflow', 'zephyr-workflow', 'mcs51-workflow', 'can-bus', 'cmsis-pack', 'bootloader-iap'].includes(name)) return 'plat';
-  if (['fault-analysis', 'memory-optimization', 'register-peripheral', 'rtos-debug', 'dma-cache', 'low-power', 'control-loop-tuning', 'target-inspection', 'rtt-debugging', 'live-variable-watch', 'probe-troubleshooting', 'schematic-pin-analysis', 'greenfield-bootstrap'].includes(name)) return 'deep';
+  if (['esp-idf-workflow', 'zephyr-workflow', 'mcs51-workflow', 'can-bus', 'cmsis-pack', 'bootloader-iap', 'stm32-workflow', 'esp32-workflow', 'i2c-bus-recovery', 'spi-timing', 'one-wire', 'usb-cdc-bringup'].includes(name)) return 'plat';
+  if (['fault-analysis', 'memory-optimization', 'register-peripheral', 'rtos-debug', 'dma-cache', 'low-power', 'control-loop-tuning', 'target-inspection', 'rtt-debugging', 'live-variable-watch', 'probe-troubleshooting', 'schematic-pin-analysis', 'greenfield-bootstrap', 'gpio-blink', 'adc-sampling', 'uart-console', 'pwm-output'].includes(name)) return 'deep';
   return 'core';
 }
 

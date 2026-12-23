@@ -1,6 +1,12 @@
 ---
 name: schematic-pin-analysis
 description: Use when 需要从原理图/网表快速精准识别 MCU 引脚分配、外设连接（UART/I2C/SPI/CAN/USB/ADC/PWM）、核对固件引脚配置、排查接线冲突/错接或回答"某个引脚接了什么/哪个引脚是 LED/UART/按键"等问题。
+platforms: [any]
+peripherals: [gpio, uart, i2c, spi, can, usb, adc, pwm, swd]
+applies_when: 需要从原理图/网表识别引脚功能并与固件交叉校验时
+verified_on: "2026-12 · 内置技能基线（通用经验，未逐板复验）"
+confidence: medium
+version: 2
 metadata:
   version: "1.0.0"
   owner: embedagent
@@ -48,3 +54,8 @@ metadata:
 
 - 用表格列出「MCU 引脚 | 网络 | 外设/类型 | 外围连接 | 置信度」，只列关键/被问到的引脚，其余给统计。
 - 明确标注 [精确网表]/[几何推断]/[待实测]；对不确定项说明原因与下一步（导出网表、查手册、上电实测）。
+
+## 完成判据
+
+- 引脚矩阵与固件配置交叉校验完成。
+- 不确定项标注置信度与人工核对方法，未把几何推断当事实。

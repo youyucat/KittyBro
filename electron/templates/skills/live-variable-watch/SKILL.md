@@ -1,6 +1,12 @@
 ---
 name: live-variable-watch
 description: Use when 需要在不停止目标的情况下观测/修改运行期变量、看趋势波形或在线调参（控制环响应、ADC 采样、状态机标志、计数器、阈值参数），用于定位间歇性异常或验证改动效果。
+platforms: [any]
+peripherals: [swd]
+applies_when: 需要不中断采样运行期变量、在线调参与回读校验时
+verified_on: "2026-12 · 内置技能基线（通用经验，未逐板复验）"
+confidence: medium
+version: 2
 metadata:
   version: "1.0.0"
   owner: embedagent
@@ -38,3 +44,8 @@ metadata:
 
 - 给出变量名、地址、类型、采样窗口与统计表；关键趋势用简短描述（如“稳态 24.8~25.3，阶跃后 120ms 内收敛”）。
 - 在线写入必须记录写前值、写入值与回读值，并标注 [实测]。
+
+## 完成判据
+
+- 采样值与固件预期一致，采样窗口/频率已记录。
+- 写入类操作有回读校验，调试结束已恢复运行。

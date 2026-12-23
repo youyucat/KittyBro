@@ -1,6 +1,7 @@
 import React from 'react';
 import type { EmbedCtx } from '../lib/types';
 import { ProbeBar } from './DebugCommon';
+import { FirmwareDebugSection } from './FirmwarePanels';
 import ScopePage from './ScopePage';
 import MemoryPage from './MemoryPage';
 import RttPage from './RttPage';
@@ -21,6 +22,7 @@ export default function DebugWorkbench({ ctx, tab }: { ctx: EmbedCtx; tab: Debug
   return (
     <div className="flex-1 min-h-0 flex flex-col px-3 pb-3 gap-3">
       {tab !== 'scripts' && <ProbeBar ctx={ctx} />}
+      {tab !== 'scripts' && <FirmwareDebugSection ctx={ctx} />}
 
       <div className="shrink-0 flex items-center gap-1.5 flex-wrap">
         <div className="inline-flex items-center gap-0.5 p-0.5 rounded-[12px] bg-black/[0.035] border border-black/[0.04]">

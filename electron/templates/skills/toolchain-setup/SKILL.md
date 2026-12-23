@@ -1,6 +1,11 @@
 ---
 name: toolchain-setup
 description: Use when 构建环境或工具链出问题：找不到 arm-none-eabi-gcc / make / cmake / idf.py / west / pio / UV4.exe / IarBuild.exe、Keil/CMake/PlatformIO/ESP-IDF/Zephyr/IAR 工程无法构建、路径或参数错误、工具链版本不匹配、include/链接脚本找不到。
+platforms: [any]
+applies_when: 构建/烧录/调试工具链缺失、版本不匹配或环境配置时
+verified_on: "2026-12 · 内置技能基线（通用经验，未逐板复验）"
+confidence: medium
+version: 2
 metadata:
   version: "1.0.0"
   owner: embedagent
@@ -42,3 +47,8 @@ metadata:
 - **先定位哪一层**：命令不存在（环境）→ 参数/路径（配置）→ 编译错误（源码）→ 链接错误（符号/内存）。
 - 一次只改一个变量（PATH、命令、参数、文件），改完重新 `diagnose_build` 验证。
 - 不伪造“已构建成功”；给出命令、退出码与日志证据，未验证写 `[待实测]`。
+
+## 完成判据
+
+- 构建/烧录/调试所需工具均可执行，版本已记录。
+- 缺失项有安装步骤或替代方案，环境变量可复现。

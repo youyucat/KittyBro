@@ -426,6 +426,13 @@ export interface SkillInfo {
   hasProject?: boolean;
   overridesBuiltin?: boolean;
   disabled?: boolean;
+  platforms?: string[];
+  mcu_family?: string[];
+  peripherals?: string[];
+  applies_when?: string;
+  verified_on?: string;
+  confidence?: string;
+  version?: number;
 }
 
 export interface GuideInfo {

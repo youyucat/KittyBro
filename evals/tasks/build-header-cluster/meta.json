@@ -1,0 +1,32 @@
+{
+  "id": "build-header-cluster",
+  "title": "构建首因：缺头文件",
+  "level": "L1",
+  "hardware": false,
+  "expect": "pass",
+  "fixture": "cmake-stm32",
+  "builder": {
+    "ok": false,
+    "log": "build-header.log"
+  },
+  "script": [
+    {
+      "tool": "diagnose_build",
+      "args": {
+        "run": false
+      }
+    }
+  ],
+  "checks": [
+    {
+      "path": "clusters.first_cause.kind",
+      "op": "equals",
+      "value": "missing-header"
+    },
+    {
+      "path": "clusters.first_cause.key",
+      "op": "equals",
+      "value": "board.h"
+    }
+  ]
+}

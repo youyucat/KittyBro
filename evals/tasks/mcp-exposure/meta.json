@@ -1,0 +1,13 @@
+{
+  "id": "mcp-exposure",
+  "title": "MCP server 双向暴露",
+  "level": "L2",
+  "hardware": false,
+  "expect": "pass",
+  "fixture": "cmake-stm32",
+  "external": { "command": ["node", "{root}/evals/integration/mcp-server.mjs"], "timeout_ms": 90000 },
+  "checks": [
+    { "path": "exit_code", "op": "equals", "value": 0 },
+    { "path": "stdout", "op": "contains", "value": "mcp-exposure ok" }
+  ]
+}

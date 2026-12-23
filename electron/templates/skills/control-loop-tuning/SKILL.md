@@ -1,6 +1,12 @@
 ---
 name: control-loop-tuning
 description: Use when 需要调整或评估一个嵌入式闭环控制环（PID/PD/状态机/前馈）：定义可量化验收标准、做阶跃/阶跃响应测量、单变量调参、判断是否达标；不绑定具体被控对象。
+platforms: [any]
+peripherals: [adc, pwm, tim]
+applies_when: 电流/速度/位置环调参、阶跃响应不达标时
+verified_on: "2026-12 · 内置技能基线（通用经验，未逐板复验）"
+confidence: medium
+version: 2
 metadata:
   version: "1.0.0"
   owner: embedagent
@@ -57,3 +63,8 @@ metadata:
 ## 输出
 
 基线指标表 → 改动项（一次一层）→ 复测指标表 → 是否达标 → 未跑项与下一步。
+
+## 完成判据
+
+- 阶跃响应指标（超调/上升时间/稳态误差）达到事先写下的数值目标。
+- 保留调参前后对比数据与最终参数。

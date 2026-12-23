@@ -1,0 +1,23 @@
+{
+  "id": "hw-diagnose-crash",
+  "title": "真机：崩溃一次出结论",
+  "level": "L3",
+  "hardware": true,
+  "expect": "blocked",
+  "fixture": "cmake-stm32",
+  "script": [
+    {
+      "tool": "diagnose_crash",
+      "args": {
+        "source_lines": 2
+      }
+    }
+  ],
+  "checks": [
+    {
+      "path": "fault_registers.cfsr",
+      "op": "exists"
+    }
+  ],
+  "stop_on_blocked": true
+}

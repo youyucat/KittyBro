@@ -1,0 +1,27 @@
+{
+  "id": "build-env-first-cause",
+  "title": "构建首因：环境缺失",
+  "level": "L1",
+  "hardware": false,
+  "expect": "pass",
+  "fixture": "cmake-stm32",
+  "builder": {
+    "ok": false,
+    "log": "build-env.log"
+  },
+  "script": [
+    {
+      "tool": "diagnose_build",
+      "args": {
+        "run": false
+      }
+    }
+  ],
+  "checks": [
+    {
+      "path": "clusters.first_cause.kind",
+      "op": "equals",
+      "value": "env"
+    }
+  ]
+}

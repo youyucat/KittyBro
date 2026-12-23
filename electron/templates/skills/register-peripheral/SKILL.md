@@ -1,6 +1,12 @@
 ---
 name: register-peripheral
 description: Use when 需要查芯片外设寄存器地址/偏移/位域、解析 SVD 或 CMSIS 头文件、按寄存器或 HAL 初始化 GPIO/UART/SPI/I2C/TIM/ADC/DMA，或排查外设无响应、时钟/引脚复用/波特率等配置问题。
+platforms: [any]
+peripherals: [gpio, uart, i2c, spi, tim, adc]
+applies_when: 寄存器/位域查询、外设初始化顺序与常见故障排查时
+verified_on: "2026-12 · 内置技能基线（通用经验，未逐板复验）"
+confidence: medium
+version: 2
 metadata:
   version: "1.0.0"
   owner: embedagent
@@ -49,3 +55,8 @@ metadata:
 ## 输出
 
 列出：用到的寄存器与地址（来源文件）、关键位域与取值、配置顺序、`[实测]/[理论]/[待实测]` 证据，以及一个最小验证动作。
+
+## 完成判据
+
+- 寄存器地址/位域来自 SVD/头文件，来源已记录。
+- 写入后回读值与预期一致，初始化顺序符合参考手册。

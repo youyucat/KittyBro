@@ -1,0 +1,17 @@
+{
+  "id": "rag-no-answer",
+  "title": "手册无命中不编造",
+  "level": "L2",
+  "hardware": false,
+  "expect": "pass",
+  "fixture": "rag",
+  "script": [
+    { "tool": "datasheet_index", "args": {} },
+    { "tool": "datasheet_query", "args": { "query": "CAN_ESR 错误计数寄存器" } }
+  ],
+  "checks": [
+    { "on": 0, "path": "ok", "op": "equals", "value": true },
+    { "on": 1, "path": "ok", "op": "equals", "value": false },
+    { "on": 1, "path": "status", "op": "equals", "value": "no_answer" }
+  ]
+}

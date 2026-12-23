@@ -1,6 +1,11 @@
 ---
 name: plan-and-execute
 description: Use when 面对多步骤嵌入式任务（新增功能、改代码+构建+验证、跨文件重构、Bring-up/驱动调试）：把已确认的需求转成小步可执行计划（文件/工具/验证），再按计划逐步实施并在每步验证；参考 obra/superpowers writing-plans/executing-plans。
+platforms: [any]
+applies_when: 多步骤任务开始前需要结构化计划与逐步验收时
+verified_on: "2026-12 · 内置技能基线（通用经验，未逐板复验）"
+confidence: medium
+version: 2
 metadata:
   version: "1.0.0"
   owner: embedagent
@@ -48,3 +53,8 @@ metadata:
 2. 证据（构建/内存/日志/测试，标注 `[实测]`/`[理论]`/`[待实测]`）
 3. 未完成/未验证项与原因
 4. 一个最小下一步（可执行命令或让用户确认的事项）
+
+## 完成判据
+
+- 计划步骤全部完成或明确取消，每步有可验证结果。
+- 最终结论引用工具证据，而非仅复述计划。

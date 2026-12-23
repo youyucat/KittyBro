@@ -1,0 +1,19 @@
+{
+  "id": "decode-i2c",
+  "title": "I2C 逻辑 CSV → 解码",
+  "level": "L2",
+  "hardware": false,
+  "expect": "pass",
+  "fixture": "instrument",
+  "script": [
+    { "tool": "instrument_capture", "args": { "source": "logic", "file": "traces/i2c.csv" } },
+    { "tool": "protocol_decode", "args": { "protocol": "i2c", "file": "traces/i2c.csv" } }
+  ],
+  "checks": [
+    { "on": 0, "path": "ok", "op": "equals", "value": true },
+    { "on": 0, "path": "capture_id", "op": "exists" },
+    { "path": "messages.0.bytes_hex", "op": "equals", "value": "A0 A5" },
+    { "path": "messages.0.address", "op": "equals", "value": 80 },
+    { "path": "messages.0.acks", "op": "exists" }
+  ]
+}

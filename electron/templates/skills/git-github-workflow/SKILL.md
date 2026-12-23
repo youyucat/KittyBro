@@ -1,6 +1,11 @@
 ---
 name: git-github-workflow
 description: Use when 工程是 Git/GitHub 仓库，或用户要求克隆仓库、查看分支/改动、提交、回滚、比较版本、推送/建 PR 或做固件发布：用 git_status/git_diff/git_commit 与审慎流程，保护固件工程历史与产物。
+platforms: [any]
+applies_when: 需要查看改动、提交、分支或 GitHub 协作时
+verified_on: "2026-12 · 内置技能基线（通用经验，未逐板复验）"
+confidence: medium
+version: 2
 metadata:
   version: "1.0.0"
   owner: embedagent
@@ -37,3 +42,8 @@ metadata:
 - 不提交 API Key / 密码 / 私钥 / 串口凭据；提交前检查 diff。
 - 冲突状态（merge/rebase/cherry-pick）时先说明状态并让用户决定，不要自动 `--abort` 或覆盖冲突文件。
 - GitHub 远程推送/PR 属于共享状态操作，必须用户明确要求并经审批卡片确认。
+
+## 完成判据
+
+- git status/diff 范围与预期一致，提交信息说明变更与验证。
+- 未在用户未要求时 push 或建 PR。

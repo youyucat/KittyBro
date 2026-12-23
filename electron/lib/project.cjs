@@ -711,6 +711,7 @@ function createProjectStore(getUserDataPath) {
         buildHint: buildCmd ? '' : (fresh.buildHint || old.buildHint || ''),
         flashCommand: old.flashCommand || fresh.flashCommand || '',
         mcu: edited.mcu ? old.mcu : (fresh.mcu || old.mcu || ''),
+        configurations: Array.isArray(old.configurations) ? old.configurations : (fresh.configurations || []),
         userEdited: edited,
         updatedAt: old.updatedAt || fresh.updatedAt,
         detectedAt: new Date().toISOString(),
@@ -738,6 +739,7 @@ function createProjectStore(getUserDataPath) {
       buildHint: keepBuild ? '' : (fresh.buildHint || old.buildHint || ''),
       flashCommand: old.flashCommand || fresh.flashCommand || '',
       mcu: edited.mcu ? old.mcu : (fresh.mcu || old.mcu || ''),
+      configurations: Array.isArray(old.configurations) ? old.configurations : (fresh.configurations || []),
       userEdited: edited,
       updatedAt: new Date().toISOString(),
       detectedAt: new Date().toISOString(),
@@ -784,6 +786,20 @@ function createProjectStore(getUserDataPath) {
       p.userEdited = { ...(p.userEdited || {}), flashCommand: true };
     }
     if (typeof x.notes === 'string') p.notes = x.notes;
+    /* 多配置（P1-3）：board × build type，每个配置可带独立构建目录/命令/产物/编译数据库 */
+    if (Array.isArray(x.configurations)) {
+      const str = (v, n) => String(v == null ? '' : v).trim().slice(0, n);
+      p.configurations = x.configurations.slice(0, 8).map((c) => ({
+        name: str(c && c.name, 60),
+        board: str(c && c.board, 60),
+        build_type: str(c && c.build_type, 20),
+        build_dir: str(c && c.build_dir, 200),
+        command: str(c && c.command, 500),
+        artifact: str(c && c.artifact, 300),
+        compiledb: str(c && c.compiledb, 300),
+      })).filter((c) => c.name);
+      p.userEdited = { ...(p.userEdited || {}), configurations: true };
+    }
     if (x.serial && typeof x.serial === 'object') {
       p.serial = { ...(p.serial || {}), ...x.serial };
       if (x.serial.baud !== undefined) p.serial.baud = Number(x.serial.baud) || 115200;

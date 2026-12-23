@@ -1,6 +1,11 @@
 ---
 name: code-change-workflow
 description: Use when 需要修改/新增/修复嵌入式工程源码（改 bug、加功能、改引脚/外设配置、重构小范围代码、写驱动）并保证改动可验证可回退：先读后改、精确替换、最小 diff、自动备份、改后构建与内存/静态/配置复测。
+platforms: [any]
+applies_when: 需要安全修改代码、最小 diff、自动备份与改后复测时
+verified_on: "2026-12 · 内置技能基线（通用经验，未逐板复验）"
+confidence: medium
+version: 2
 metadata:
   version: "1.0.0"
   owner: embedagent
@@ -38,3 +43,8 @@ metadata:
 ## 输出格式
 
 改了什么（文件 + 行/函数）→ 验证证据（构建/内存/静态/配置的 `[实测]` 结果）→ 未跑项与原因 → 一个最小下一步。
+
+## 完成判据
+
+- 改动为最小 diff，先读后改，未重构无关代码。
+- 构建/静态检查通过；必要时用 restore_backup 回滚验证。

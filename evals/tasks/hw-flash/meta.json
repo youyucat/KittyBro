@@ -1,0 +1,24 @@
+{
+  "id": "hw-flash",
+  "title": "真机：烧录（双确认）",
+  "level": "L3",
+  "hardware": true,
+  "expect": "blocked",
+  "fixture": "cmake-stm32",
+  "script": [
+    {
+      "tool": "flash_firmware",
+      "args": {
+        "confirm": "FLASH"
+      }
+    }
+  ],
+  "checks": [
+    {
+      "path": "ok",
+      "op": "equals",
+      "value": true
+    }
+  ],
+  "stop_on_blocked": true
+}

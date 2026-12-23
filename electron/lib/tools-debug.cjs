@@ -1,5 +1,6 @@
 /* 在线调试工具：探针会话（内存/寄存器/内核控制）、实时变量采样（示波器能力）、RTT 读写。
  * 依赖 probe.cjs（OpenOCD TCL-RPC 持久会话）与 rtt.cjs；写入类工具为高风险需确认。 */
+const path = require('path');
 const probeLib = require('./probe.cjs');
 const debugScripts = require('./debug-scripts.cjs');
 
@@ -40,7 +41,29 @@ function compareOp(v, op, target) {
 const TYPES = ['u8', 'i8', 'u16', 'i16', 'u32', 'i32', 'f32'];
 
 function createDebugTools(deps) {
-  const { getProject, probe, rtt } = deps;
+  const { getProject, probe, rtt, defmtBridge } = deps;
+
+  /** rtt_start 的 defmt 分支：解码不可用就失败并说明，不把原始字节当日志 */
+  async function startDefmt(elfRel) {
+    if (!defmtBridge) return { ok: false, error: 'defmt 解码桥未初始化' };
+    let elf = '';
+    try {
+      elf = elfRel ? String(elfRel) : (probe.elfPath ? probe.elfPath() : '');
+      const p = getProject ? getProject() : null;
+      if (elf && p && p.dir && !path.isAbsolute(elf)) elf = path.join(p.dir, elf);
+    } catch (_e) { elf = ''; }
+    const r = await defmtBridge.start({ elf });
+    if (r.ok) {
+      try { rtt.setRawSink((buf) => defmtBridge.push(buf)); } catch (_e) { /* ignore */ }
+    }
+    return r;
+  }
+
+  function stopDefmt() {
+    if (!defmtBridge) return { ok: true };
+    try { if (rtt && rtt.setRawSink) rtt.setRawSink(null); } catch (_e) { /* ignore */ }
+    return defmtBridge.stop();
+  }
 
   function resolveTarget(a, allowOffset) {
     const offset = allowOffset && Number.isFinite(Number(a && a.offset)) ? Math.round(Number(a.offset)) : 0;
@@ -370,14 +393,32 @@ function createDebugTools(deps) {
           write_channel: { type: 'number', description: '下行输入通道号，默认 1（终端输入通常为 1）' },
           mode: { type: 'string', enum: ['auto', 'openocd', 'software'], description: 'auto（默认）：优先 OpenOCD 内置 RTT，不可用时自动软件轮询；software：强制软件轮询' },
           auto_scan: { type: 'boolean', description: 'ELF 无符号时是否扫描 RAM，默认 true' },
+          format: { type: 'string', enum: ['raw', 'defmt'], description: '输出格式：raw=原始文本（默认）；defmt=用 defmt-print 解码（需要带 .defmt 段的 ELF）' },
+          elf: { type: 'string', description: 'defmt 解码/符号定位用的 ELF 路径（默认工程最新产物）' },
         },
       },
       risk: 'low',
       handler: async (a) => {
         const r = await rtt.start(a || {});
-        return r.ok
-          ? { ...r, hint: '用 rtt_read 查看/等待日志（如 rtt_read {contains:"ERROR", timeout_ms:3000}），用 rtt_write 发送输入；结束后 rtt_stop。' }
-          : r;
+        if (!r.ok) return r;
+        const fmt = String((a && a.format) || 'raw');
+        let df = null;
+        if (fmt === 'defmt') {
+          df = await startDefmt(a && a.elf);
+          if (!df.ok) {
+            try { await rtt.stop({ silent: true }); } catch (_e) { /* ignore */ }
+            return {
+              ok: false, status: 'blocked', error: 'defmt 解码不可用：' + (df.error || 'unknown'),
+              hint: df.hint || '安装 defmt-print 后重试，或把 format 改为 raw 看原始输出。',
+              rtt: { stopped: true }, defmt: df,
+            };
+          }
+        }
+        return {
+          ...r,
+          ...(df ? { format: 'defmt', defmt: { tool: df.tool, elf: path.basename(df.elf || '') } } : {}),
+          hint: '用 rtt_read 查看/等待日志（如 rtt_read {contains:"ERROR", timeout_ms:3000}），用 rtt_write 发送输入；结束后 rtt_stop。',
+        };
       },
     },
     {
@@ -419,10 +460,13 @@ function createDebugTools(deps) {
     },
     {
       name: 'rtt_stop',
-      description: '停止 RTT 采集（关闭通道，不关闭探针会话、不影响目标运行）。',
+      description: '停止 RTT 采集与 defmt 解码（关闭通道，不关闭探针会话、不影响目标运行）。',
       inputSchema: { type: 'object', properties: {} },
       risk: 'low',
-      handler: async () => rtt.stop(),
+      handler: async () => {
+        try { stopDefmt(); } catch (_e) { /* ignore */ }
+        return rtt.stop();
+      },
     },
     {
       name: 'debug_script_list',

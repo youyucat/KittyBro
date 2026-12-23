@@ -1,6 +1,11 @@
 ---
 name: cmsis-pack
 description: Use when 需要使用 CMSIS-Pack / Device Family Pack（DFP）/ BSP、查找或使用 SVD 文件与外设寄存器描述、安装 pack 给 pyOCD/Keil/IAR 用、理解 pack 里的设备头文件/启动文件/烧录算法（FLM），或在 register_lookup 查不到芯片定义时定位 pack 或头文件。
+platforms: [stm32, arm]
+applies_when: 寄存器/外设定义缺失、DFP/SVD/Flash 算法安装与定位时
+verified_on: "2026-12 · 内置技能基线（通用经验，未逐板复验）"
+confidence: medium
+version: 2
 metadata:
   version: "1.0.0"
   owner: embedagent
@@ -48,3 +53,8 @@ metadata:
 
 - 寄存器地址/位域以 SVD/头文件为准，不要凭记忆写；不同系列头文件不可混用（如 STM32F4 与 GD32F4）。
 - 安装/替换 pack 属于环境变更：说明来源与版本，并让用户确认后执行。
+
+## 完成判据
+
+- 寄存器/外设定义来自实际安装的 DFP/SVD 或工程头文件。
+- register_lookup 能解析到地址与位域，来源已记录。

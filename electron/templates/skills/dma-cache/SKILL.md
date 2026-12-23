@@ -1,6 +1,12 @@
 ---
 name: dma-cache
 description: Use when 使用或排查 DMA 与 Cache 一致性问题：STM32F7/H7 等带 D-Cache 的 Cortex-M7、SPI/I2C/UART/ADC/DAC/SDIO/ETH/摄像头数据错乱或只更新一半、DMA 缓冲区对齐、MPU 非缓存区、clean/invalidate 时机、环形缓冲溢出。
+platforms: [arm, stm32, esp32]
+peripherals: [dma]
+applies_when: DMA 数据错位/偶发脏数据、Cache 一致性排查时
+verified_on: "2026-12 · 内置技能基线（通用经验，未逐板复验）"
+confidence: medium
+version: 2
 metadata:
   version: "1.0.0"
   owner: embedagent
@@ -49,3 +55,8 @@ metadata:
 - 先做最小回环/固定测试图样（递增序列/已知常量），对比 CPU 读到的内容与预期；记录改前/改后与缓存配置。
 - 单变量验证：只改一处（对齐 / 非缓存区 / clean-invalidate 时机 / 长度），复测并保留 `[实测]` 证据。
 - 不确定时用 `serial-debug` 打印缓冲区首尾各几个字节与完成计数，别一次打印整个缓冲。
+
+## 完成判据
+
+- DMA 传输数据与 CPU 期望一致（回读校验）。
+- Cache clean/invalidate 或非缓存区配置有代码位置与实测证据。

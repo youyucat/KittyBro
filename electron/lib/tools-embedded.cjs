@@ -9,6 +9,7 @@ const svd = require('./svd.cjs');
 const elfLib = require('./elf.cjs');
 const faultLib = require('./fault.cjs');
 const builddiag = require('./builddiag.cjs');
+const buildfacts = require('./buildfacts.cjs');
 const staticcheck = require('./staticcheck.cjs');
 const configaudit = require('./configaudit.cjs');
 const calc = require('./calc.cjs');
@@ -131,7 +132,7 @@ function probeVersion(bin, args) {
 }
 
 function createEmbeddedTools(deps) {
-  const { getProject, projectStore, builder, serial, skills, getUserDataPath } = deps;
+  const { getProject, projectStore, builder, serial, skills, getUserDataPath, probe } = deps;
 
   function requireProject() {
     const p = getProject();
@@ -629,12 +630,17 @@ function createEmbeddedTools(deps) {
         }
 
         const ok = !!last && !!last.ok;
+        // 首因聚类（P1-3）：同一次构建的多个 error 归并到同一根因；有编译数据库时给最小复现命令
+        const comp = buildfacts.readCompileEntries(p, 3000);
+        const clusters = builddiag.clusterDiagnostics(diag, comp.ok ? comp.entries : []);
         const wSamples = diag.warnings.slice(0, 3).map((w) => ({ file: toProjectRel(w.file || ''), line: w.line, message: shortText(w.message, 160), code: w.code || undefined }));
         const buildArts = ok ? (projectStore.refreshArtifacts(p.dir) || []) : [];
         const hasElf = buildArts.some((x) => ['elf', 'axf', 'out'].includes(String(x.ext || '').toLowerCase()));
         const next = [];
         if (!ok) {
           next.push('按 diagnostics 修复首个 error 后重新 diagnose_build');
+          if (clusters.first_cause) next.push(`首因：${clusters.first_cause.kind} · ${clusters.first_cause.key}（${clusters.first_cause.advice}）`);
+          if (clusters.minimal_repro) next.push('可用 minimal_repro.command 单独复现该文件（-fsyntax-only，不产出目标文件）');
           if (top.some((x) => x.category === 'linker-overflow')) next.push('若为 Flash/RAM 溢出，可调用 analyze_memory 看段占用');
         } else {
           next.push(hasElf
@@ -648,6 +654,12 @@ function createEmbeddedTools(deps) {
           duration_ms: last ? last.durationMs : undefined,
           counts: { errors: last ? last.errors : diag.error_count, warnings: last ? last.warnings : diag.warning_count },
           categories: diag.categories,
+          clusters: {
+            first_cause: clusters.first_cause,
+            groups: clusters.groups,
+            minimal_repro: clusters.minimal_repro,
+            summary: clusters.summary,
+          },
           diagnostics: top,
           more_errors: Math.max(0, (last && last.errors ? last.errors : diag.errors.length) - top.length),
           warnings_summary: { count: diag.warning_count, by_code: diag.warningCodes, sample: wSamples },
@@ -1143,6 +1155,98 @@ function createEmbeddedTools(deps) {
       },
     },
   ];
+
+  /* ------------------------------ 按外设/寄存器名读取真实寄存器（烧录后验证） ------------------------------ */
+  const regLookupDef = defs.find((d) => d.name === 'register_lookup');
+  const extractBits = (v, offset, width) => {
+    const w = Number(width) || 1;
+    if (w >= 32) return (v >>> 0);
+    const mask = (1 << w) - 1;
+    return ((v >>> (Number(offset) || 0)) & mask) >>> 0;
+  };
+  defs.push({
+    name: 'register_read',
+    description: '按外设/寄存器名读取目标真实寄存器值（只读）：先用 SVD/CMSIS 头解析基址+偏移+位域，再通过 OpenOCD 探针会话读当前值，返回 hex/dec、位域解码（含枚举名）与可选多次采样（检测位翻转/变化）。用于烧录后验证寄存器/GPIO 是否真的按预期变化（如读 GPIOC.ODR 的 LED 位、TIMx.CNT 递增），避免只看“烧录成功”。未连接探针时默认自动连接（可用 auto_connect:false 禁止）。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        peripheral: { type: 'string', description: '外设名，如 GPIOC / GPIOA / TIM2 / RCC' },
+        register: { type: 'string', description: '寄存器名，如 ODR / IDR / CNT / MODER' },
+        field: { type: 'string', description: '可选：只重点展示某个位域（仍返回全部位域）' },
+        samples: { type: 'number', description: '采样次数 1~8，默认 1；连续两次以上可判断值是否变化' },
+        interval_ms: { type: 'number', description: '采样间隔毫秒 0~1000，默认 0（不改值，仅读）' },
+        svd_path: { type: 'string', description: '可选：工程内 .svd 相对路径' },
+        header_path: { type: 'string', description: '可选：工程内 CMSIS 头文件相对路径' },
+        interface: { type: 'string', description: '自动连接时的 OpenOCD interface：stlink/cmsis-dap/jlink，默认 stlink' },
+        target: { type: 'string', description: '自动连接时的 OpenOCD target 脚本；省略按工程 MCU 自动映射' },
+        openocd_cfg: { type: 'string', description: '工程内 openocd 配置相对路径' },
+        speed: { type: 'number', description: 'SWD/JTAG 速率 kHz，默认 1000' },
+        auto_connect: { type: 'boolean', description: '探针未连接时是否自动连接，默认 true' },
+      },
+      required: ['peripheral', 'register'],
+    },
+    risk: 'low',
+    handler: async (a) => {
+      const p = requireProject();
+      const args = a || {};
+      if (!args.peripheral || !args.register) return { ok: false, error: '需要同时提供 peripheral 与 register（例如 GPIOC / ODR）' };
+      const def = await regLookupDef.handler({ peripheral: args.peripheral, register: args.register, svd_path: args.svd_path, header_path: args.header_path });
+      if (!def || !def.found) return def || { ok: false, error: '寄存器定义查找失败' };
+      if (!def.register || !def.register.address) return { ok: false, error: `需要指定具体寄存器名（如 ${def.peripheral ? def.peripheral.name : 'GPIOC'}.ODR）`, available_sample: def.available_sample || (def.registers || []).slice(0, 20).map((x) => x.name) };
+      const addr = parseInt(String(def.register.address), 16);
+      if (!Number.isFinite(addr)) return { ok: false, error: `寄存器地址无法解析: ${def.register.address}` };
+      const width = [8, 16, 32].includes(Number(def.register.size)) ? Number(def.register.size) : 32;
+      const samples = clamp(Number(args.samples) || 1, 1, 8, 1);
+      const interval = clamp(Number(args.interval_ms) || 0, 0, 1000, 0);
+      if (!probe || typeof probe.readMem !== 'function') return { ok: false, error: '探针模块不可用（未初始化）' };
+      let connected = false;
+      try { const st = probe.status(); connected = !!(st && st.ready); } catch (_e) { connected = false; }
+      if (!connected) {
+        if (args.auto_connect === false) return { ok: false, error: '探针未连接：请先 target_connect 再读取寄存器', hint: '或移除 auto_connect:false 让本工具自动连接。' };
+        const r = await probe.start({ interface: args.interface, target: args.target, openocd_cfg: args.openocd_cfg, speed: args.speed });
+        if (!r || !r.ok) return { ok: false, error: `探针连接失败，无法读取 ${def.peripheral.name}.${def.register.name}：${(r && r.error) || 'unknown'}`, hint: (r && r.hint) || '确认探针/目标供电与接线，可先 probe_list / target_info / firmware_doctor。' };
+      }
+      const rawVals = [];
+      try {
+        for (let i = 0; i < samples; i++) {
+          if (i > 0 && interval > 0) await new Promise((r) => setTimeout(r, interval));
+          const arr = await probe.readMem(addr, width, 1);
+          const v = arr && arr.length ? (width === 8 ? arr[0] & 0xff : width === 16 ? arr[0] & 0xffff : arr[0] >>> 0) : 0;
+          rawVals.push(v >>> 0);
+        }
+      } catch (e) {
+        return { ok: false, error: `读取寄存器失败：${String(e && e.message ? e.message : e)}`, register: `${def.peripheral.name}.${def.register.name}`, address: def.register.address };
+      }
+      const last = rawVals[rawVals.length - 1] >>> 0;
+      const fm = (v) => '0x' + (v >>> 0).toString(16).toUpperCase().padStart(width / 4, '0');
+      const fields = (def.fields || def.register.fields || []).map((f) => {
+        const val = extractBits(last, f.bitOffset, f.bitWidth);
+        let enumName = '';
+        if (Array.isArray(f.enumeratedValues)) {
+          const hit = f.enumeratedValues.find((e) => String(e.value) === String(val) || Number(e.value) === val);
+          if (hit) enumName = hit.name + (hit.description ? ' — ' + hit.description : '');
+        }
+        return { name: f.name, bitRange: f.bitRange, bitOffset: f.bitOffset, bitWidth: f.bitWidth, value: val, hex: '0x' + val.toString(16).toUpperCase(), ...(enumName ? { enum: enumName } : {}), description: f.description || '' };
+      });
+      const focus = args.field ? fields.filter((f) => f.name.toLowerCase() === String(args.field).toLowerCase()) : [];
+      const uniq = Array.from(new Set(rawVals.map((v) => fm(v))));
+      return {
+        ok: true,
+        peripheral: def.peripheral,
+        register: { name: def.register.name, address: def.register.address, offset_hex: def.register.offset_hex, width, description: def.register.description || '' },
+        source: def.source || def.svd_source || def.header_source || '',
+        value: { raw: last, hex: fm(last), dec: last },
+        samples: rawVals.map((v) => ({ hex: fm(v), dec: v })),
+        changed: uniq.length > 1,
+        unique_values: uniq,
+        field_debug: focus,
+        fields: fields.slice(0, 48),
+        field_count: fields.length,
+        note: '只读读取，未写入目标。运行中读取可能受时钟/低功耗/总线影响；验证 LED 闪烁可对 GPIOC.ODR 连续采样，看对应 bit 是否在 0/1 间变化。',
+        ...(fields.length > 48 ? { fields_truncated: true } : {}),
+      };
+    },
+  });
 
   return defs;
 }

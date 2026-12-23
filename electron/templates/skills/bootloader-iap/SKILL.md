@@ -1,6 +1,12 @@
 ---
 name: bootloader-iap
 description: Use when 需要设计或排查 Bootloader / IAP / OTA 固件升级：分区与向量表偏移（VTOR）、Bootloader 跳转 App、镜像头/CRC/签名校验、双 Bank/回滚、升级失败防变砖、串口/CAN/无线 IAP 传输与断电恢复。
+platforms: [stm32, esp32]
+peripherals: [flash, uart, usb]
+applies_when: 需要 IAP/OTA、分区跳转、双 Bank 回滚或升级变砖排查时
+verified_on: "2026-12 · 内置技能基线（通用经验，未逐板复验）"
+confidence: medium
+version: 2
 metadata:
   version: "1.0.0"
   owner: embedagent
@@ -48,3 +54,8 @@ metadata:
 
 - 烧录 Bootloader/测试升级由人执行或显式调用 `flash_firmware`（双确认）；升级测试先用可恢复设备，保留 SWD/BOOT 引脚救援路径。
 - 结论分 `[实测]/[理论]/[待实测]`，给出向量表/寄存器/日志证据。
+
+## 完成判据
+
+- 跳转后应用能运行且调试器仍可连接，向量表与链接地址一致（实测）。
+- 升级过程断电后仍能回滚到可启动镜像，并保留日志证据。

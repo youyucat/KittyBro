@@ -1,6 +1,12 @@
 ---
 name: rtt-debugging
 description: Use when 需要通过 SEGGER RTT 观察固件日志、与目标交互（输入命令/参数）或在不动 UART 的情况下抓取运行期输出（高频日志、实时控制台、启动 trace、异常回溯）。
+platforms: [any]
+peripherals: [rtt, swd]
+applies_when: 需要 SEGGER RTT 日志/交互、控制块定位或阻塞模式排查时
+verified_on: "2026-12 · 内置技能基线（通用经验，未逐板复验）"
+confidence: medium
+version: 2
 metadata:
   version: "1.0.0"
   owner: embedagent
@@ -40,3 +46,8 @@ metadata:
 
 - 结论标注证据级别：[实测]（`rtt_read` 原文/行号/时间戳）/[理论]/[待实测]。
 - 给出启动/停止 RTT 的命令与通道参数，关键日志片段（不要整段倾倒）。
+
+## 完成判据
+
+- rtt_start 后能稳定读到目标日志，通道/缓冲配置明确。
+- 停止后探针可正常复用，不影响在线调试。

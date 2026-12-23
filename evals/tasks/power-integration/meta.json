@@ -1,0 +1,28 @@
+{
+  "id": "power-integration",
+  "title": "功耗 CSV → 积分闭环",
+  "level": "L2",
+  "hardware": false,
+  "expect": "pass",
+  "fixture": "instrument",
+  "script": [
+    {
+      "tool": "power_measure",
+      "args": {
+        "file": "traces/power.csv",
+        "markers": [
+          { "name": "boot", "t": 0 },
+          { "name": "idle", "t": 1 }
+        ]
+      }
+    }
+  ],
+  "checks": [
+    { "path": "ok", "op": "equals", "value": true },
+    { "path": "total.energy_mj", "op": "gte", "value": 9.8 },
+    { "path": "total.energy_mj", "op": "lte", "value": 10 },
+    { "path": "total.charge_mah", "op": "gte", "value": 0.0008 },
+    { "path": "total.charge_mah", "op": "lte", "value": 0.0009 },
+    { "path": "windows.0.label", "op": "contains", "value": "boot" }
+  ]
+}

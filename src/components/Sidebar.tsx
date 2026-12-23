@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import type { EmbedCtx, MainView, SessionSummary } from '../lib/types';
 import { fmtRelative } from '../lib/toolMeta';
 import {
-  IconPlus, IconChip, IconFolder, IconTrash, IconPlugin, IconSearch, IconUsb, IconHammer, IconBook, IconGit,
+  IconPlus, IconFolder, IconTrash, IconPlugin, IconSearch, IconUsb, IconHammer, IconBook, IconGit,
   IconRefresh, IconCompile, IconFlash, IconBuildFlash, IconPanel, IconScope, IconActivity, IconGear,
 } from './Icons';
 

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import type { EmbedCtx, MainView } from '../lib/types';
 import { fmtBytes, fmtShortTime } from '../lib/toolMeta';
+import { FirmwareStatusSection } from './FirmwarePanels';
 import {
   IconFolder, IconRefresh, IconChip, IconExternal, IconBox, IconHammer, IconUsb, IconScope, IconBook, IconChevronRight,
 } from './Icons';
@@ -133,6 +134,9 @@ export default function ProjectPage({ ctx }: { ctx: EmbedCtx }) {
               <span className="min-w-0 truncate">识别线索：<span className="font-mono text-[10px]">{(project.markers || []).join(', ') || '—'}</span></span>
             </div>
           </section>
+
+          {/* 固件引擎：状态 / 后台任务 / 画布与手册入口（动作交给 Agent） */}
+          <FirmwareStatusSection ctx={ctx} />
 
           {/* 最近产物 */}
           <section className="ui-card p-4">

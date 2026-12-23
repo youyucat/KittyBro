@@ -1,0 +1,32 @@
+{
+  "id": "plan-validate-ok",
+  "title": "测试计划校验 0 误拒",
+  "level": "L1",
+  "hardware": false,
+  "expect": "pass",
+  "fixture": "cmake-stm32",
+  "script": [
+    {
+      "tool": "test_plan_validate",
+      "args": {
+        "name": "boot"
+      }
+    }
+  ],
+  "checks": [
+    {
+      "path": "ok",
+      "op": "equals",
+      "value": true
+    },
+    {
+      "path": "errors",
+      "op": "exists"
+    },
+    {
+      "path": "needs.serial",
+      "op": "equals",
+      "value": true
+    }
+  ]
+}

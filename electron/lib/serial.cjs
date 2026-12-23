@@ -11,6 +11,9 @@ function createSerial({ getUserDataPath, onLine, onStatus, onBytes }) {
   let logPath = '';
   const ring = [];
   const RING_MAX = 3000;
+  /* 原始字节环（供条件捕获/精确 HEX 断言；按块保留时间戳，上限约 256KB） */
+  const byteRing = [];
+  const BYTE_RING_MAX = 256 * 1024;
   const waiters = new Set();
   let bytesRx = 0;
   let bytesTx = 0;
@@ -89,6 +92,7 @@ function createSerial({ getUserDataPath, onLine, onStatus, onBytes }) {
       signals = { dtr: true, rts: true, brk: false };
       try { p.set({ dtr: true, rts: true, brk: false }, () => {}); } catch (_e) { /* ignore */ }
       rxBuf = '';
+      byteRing.length = 0;
       bytesRx = 0;
       bytesTx = 0;
       try {
@@ -102,6 +106,10 @@ function createSerial({ getUserDataPath, onLine, onStatus, onBytes }) {
       p.on('data', (chunk) => {
         bytesRx += chunk.length;
         emitStatusThrottled();
+        const ts = Date.now();
+        byteRing.push({ ts, buf: Buffer.from(chunk) });
+        let total = byteRing.reduce((n, c) => n + c.buf.length, 0);
+        while (total > BYTE_RING_MAX && byteRing.length > 1) total -= byteRing.shift().buf.length;
         // 原始字节流（供 JustFloat 等二进制协议波形/HEX 视图使用）
         if (onBytes) { try { onBytes(chunk); } catch (_e) { /* ignore */ } }
         rxBuf += chunk.toString('utf8');
@@ -135,6 +143,7 @@ function createSerial({ getUserDataPath, onLine, onStatus, onBytes }) {
     port = null;
     currentPath = '';
     rxBuf = '';
+    byteRing.length = 0;
     if (logStream) { try { logStream.end(); } catch (_e) { /* ignore */ } logStream = null; }
     logPath = '';
     if (p) {
@@ -185,6 +194,43 @@ function createSerial({ getUserDataPath, onLine, onStatus, onBytes }) {
   function recent(n) {
     const k = Math.min(Math.max(Number(n) || 100, 1), 1000);
     return { lines: ring.slice(-k), total_buffered: ring.length };
+  }
+
+  /** 取原始字节（可限定 sinceTs 或末尾 n 字节），返回 hex/base64 与时间范围 */
+  function sliceBytes(opts) {
+    const o = opts || {};
+    let chunks = byteRing.filter((c) => o.sinceTs === undefined || c.ts >= o.sinceTs);
+    let total = chunks.reduce((acc, c) => acc + c.buf.length, 0);
+    if (o.n && total > o.n) {
+      let drop = total - o.n;
+      const kept = [];
+      for (let i = chunks.length - 1; i >= 0; i--) {
+        const c = chunks[i];
+        if (drop >= c.buf.length) { drop -= c.buf.length; continue; }
+        kept.unshift({ ts: c.ts, buf: drop > 0 ? c.buf.slice(drop) : c.buf });
+        drop = 0;
+      }
+      chunks = kept;
+      total = chunks.reduce((acc, c) => acc + c.buf.length, 0);
+    }
+    const buf = Buffer.concat(chunks.map((c) => c.buf));
+    return {
+      ts_start: chunks.length ? chunks[0].ts : null,
+      ts_end: chunks.length ? chunks[chunks.length - 1].ts : null,
+      length: total,
+      hex: Array.from(buf).map((b) => b.toString(16).toUpperCase().padStart(2, '0')).join(' '),
+      base64: buf.toString('base64'),
+      chunks: chunks.length,
+    };
+  }
+
+  function bytesSince(ts) {
+    const r = sliceBytes({ sinceTs: Number(ts) || 0 });
+    return { ...r, length: r.length };
+  }
+
+  function recentBytes(n) {
+    return sliceBytes({ n: Math.min(Math.max(Number(n) || 256, 1), BYTE_RING_MAX) });
   }
 
   function clear() {
@@ -258,7 +304,7 @@ function createSerial({ getUserDataPath, onLine, onStatus, onBytes }) {
     });
   }
 
-  return { list, open, close, write, recent, clear, state: serialState, waitFor, setSignals };
+  return { list, open, close, write, recent, clear, state: serialState, waitFor, setSignals, bytesSince, recentBytes };
 }
 
 module.exports = { createSerial };

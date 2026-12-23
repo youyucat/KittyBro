@@ -1,6 +1,11 @@
 ---
 name: fault-analysis
 description: Use when 设备进入 HardFault / MemManage / BusFault / UsageFault、异常复位、跑飞或需要解码 CFSR/HFSR/MMFAR/BFAR/PC/LR、定位非法访问/栈溢出/函数指针跑飞/未开 FPU 等故障。
+platforms: [arm, cortex-m]
+applies_when: HardFault/总线/用法异常，需要 CFSR/HFSR 与 PC/LR 定位时
+verified_on: "2026-12 · 内置技能基线（通用经验，未逐板复验）"
+confidence: medium
+version: 2
 metadata:
   version: "1.0.0"
   owner: embedagent
@@ -61,3 +66,8 @@ void HardFault_Handler(void) {
 
 - 结论标 `[实测]/[理论]/[待实测]`；没有抓到寄存器的原因只能写 `[理论]` 并给抓取方法。
 - 不要仅凭“看起来像栈溢出”就下结论；要给出寄存器位或地址证据。
+
+## 完成判据
+
+- 能定位故障类型与源码行（addr2line/backtrace_decode 证据）。
+- 修复后有复现用例或真机日志证明不再触发。

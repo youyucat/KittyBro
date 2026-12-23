@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { EmbedCtx, ModelProfileView, PermissionLevel, RemoteModel } from '../lib/types';
+import { takePendingPrompt } from '../lib/ask';
 import {
   IconPlus, IconChevronDown, IconShield, IconFolder, IconChip, IconCheck, IconGear,
   IconSend, IconStop, IconRefresh, IconBook, IconExternal, IconTrash, IconGit,
@@ -135,6 +136,38 @@ export default function Composer({ ctx, centered = false }: { ctx: EmbedCtx; cen
     el.style.height = Math.max(62, Math.min(el.scrollHeight, 220)) + 'px';
   }, [text]);
 
+  /* 选区引用（波形 / 代码）→ 填入输入框：支持从其它页面暂存后切回，也支持当前已挂载时即时插入 */
+  useEffect(() => {
+    const insertIncoming = (incoming: string, replace = false) => {
+      const t = String(incoming || '');
+      if (!t.trim()) return;
+      setText((prev) => {
+        const next = replace || !prev.trim() ? t : prev.replace(/\s+$/, '') + '\n\n' + t;
+        try {
+          const id = ctx.activeId;
+          if (id) localStorage.setItem(draftKey(id), next);
+        } catch (_e) { /* ignore */ }
+        return next;
+      });
+      setSuggest(null);
+      setMenu(null);
+      setModelForm(null);
+      requestAnimationFrame(() => {
+        const el = taRef.current;
+        if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); el.scrollTop = el.scrollHeight; }
+      });
+    };
+    const pending = takePendingPrompt();
+    if (pending) insertIncoming(pending);
+    const onInsert = (e: Event) => {
+      const d = (e as CustomEvent<{ text?: string; replace?: boolean }>).detail;
+      if (d && typeof d.text === 'string') insertIncoming(d.text, !!d.replace);
+    };
+    window.addEventListener('ea:insert-prompt', onInsert);
+    return () => window.removeEventListener('ea:insert-prompt', onInsert);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ctx.activeId, ctx.view]);
+
   /* Esc 关闭当前菜单 */
   useEffect(() => {
     if (!menu) return;
@@ -186,6 +219,14 @@ export default function Composer({ ctx, centered = false }: { ctx: EmbedCtx; cen
     { key: 'compact', title: '压缩上下文为摘要', desc: '把当前会话要点写入跨轮记忆，释放上下文', run: () => { if (running) { ctx.toast('Agent 运行中，请先停止或等待完成'); return; } void ctx.compactSession(); } },
     { key: 'clone', title: '克隆 Git / GitHub 仓库', desc: '输入仓库地址克隆并导入为当前工程', run: () => { ctx.openCloneDialog(); } },
     { key: 'verify', title: '全链路体检', desc: '发送 verify_all 请求，输出评分卡与优先处理项', run: () => { if (running) { ctx.toast('Agent 运行中，请先停止或等待完成'); return; } void ctx.sendMessage('请对当前工程执行全链路验证（verify_all），汇总评分卡与优先处理项，并给出下一步建议。'); } },
+    /* 固件引擎（dsh-firmware 移植层）斜杠命令：和 dsh 的 /stm32-* 一一对应，但走 KittyBro 的工具与审批 */
+    { key: 'stm32-doctor', title: '固件体检 /stm32-doctor', desc: '工具链 / 残留调试进程 / gdb 端口 / .elf 与 .ioc 告警逐项检查', run: () => { if (running) { ctx.toast('Agent 运行中，请先停止或等待完成'); return; } void ctx.sendMessage('请对当前工程做固件体检：调用 firmware_doctor（如需更细的工具链缺件与安装方式，再补 stm32_env_probe 或 stm32_doctor），把 pass/warn/fail 与下一步动作说清。'); } },
+    { key: 'stm32-env', title: '工具链体检 /stm32-env', desc: '编译/烧录/调试/生成四项能力缺什么、装在哪、怎么装', run: () => { if (running) { ctx.toast('Agent 运行中，请先停止或等待完成'); return; } void ctx.sendMessage('请检查当前机器的 STM32 工具链（gcc/cmake/ninja/openocd/gdb/CubeMX）是否齐备：调用 stm32_doctor，按编译/烧录/调试/生成四项逐项说明缺件、安装位置与安装命令。'); } },
+    { key: 'stm32-gen', title: '无头重新生成 /stm32-gen', desc: '按 .ioc 调 STM32CubeMX 重新生成代码（USER CODE 按标签搬回）', run: () => { if (running) { ctx.toast('Agent 运行中，请先停止或等待完成'); return; } void ctx.sendMessage('请按当前工程的 .ioc 做一次无头重新生成：先 stm32_ioc_inspect 确认 Serial Wire 与配置无告警，再调用 stm32_generate（skipIfUnchanged 默认即可），最后报告产物位置与被保留的 USER CODE 块。'); } },
+    { key: 'stm32-build', title: '编译 /stm32-build', desc: 'CMake + Ninja 编译，返回错误行、警告数与 Flash/RAM 占用', run: () => { if (running) { ctx.toast('Agent 运行中，请先停止或等待完成'); return; } void ctx.sendMessage('请编译当前工程：调用 firmware_build（STM32/ESP32 会自动分派；需要全清时 clean=true，缓存对不上时 reconfigure=true），报告错误行、警告数、FLASH/RAM 占用与产物路径。'); } },
+    { key: 'stm32-flash', title: '只烧录 /stm32-flash', desc: 'program + verify + reset，烧完立刻释放探针（不进调试会话）', run: () => { if (running) { ctx.toast('Agent 运行中，请先停止或等待完成'); return; } void ctx.sendMessage('请只烧录不调试：调用 firmware_flash（烧前确认 Serial Wire 未被关闭；烧完报告是否 Programming Finished / Verified OK）。不要建立调试会话。'); } },
+    { key: 'stm32-debug', title: '烧录并调试 /stm32-debug', desc: '停在 main 抓现场；之后可用 firmware_debug_eval 连续读变量/寄存器', run: () => { if (running) { ctx.toast('Agent 运行中，请先停止或等待完成'); return; } void ctx.sendMessage('请烧录并进入调试：调用 firmware_debug_run 停在 main 抓一次现场（寄存器/调用栈/局部变量）；如需连续调试再开 firmware_debug_session，结束时用 firmware_debug_stop 释放探针。'); } },
+    { key: 'stm32-stop', title: '释放探针 /stm32-stop', desc: '关闭调试会话与 RTT，把探针还回去', run: () => { if (running) { ctx.toast('Agent 运行中，请先停止或等待完成'); return; } void ctx.sendMessage('请释放探针：调用 firmware_debug_stop（如果 RTT 在跑也一起停 stm32_rtt stop），并确认没有残留 openocd/gdb 进程。'); } },
     { key: 'project', title: '打开工程页', desc: '查看/修改工程识别与构建、烧录命令', run: () => ctx.setView('project') },
     { key: 'build', title: '打开构建页', desc: '编译 / 烧录与终端日志', run: () => ctx.setView('build') },
     { key: 'device', title: '打开串口页', desc: '串口观测与收发', run: () => ctx.setView('device') },

@@ -98,6 +98,14 @@
 | 寄存器查不到 / DFP pack / SVD / FLM | ai/contract.md | cmsis-pack |
 | CAN / CAN FD 不通、Bus-Off、采样点 | ai/contract.md | can-bus |
 | 读保护 / 安全启动 / 固件加固 / 防变砖 | ai/contract.md | firmware-security |
+| GPIO 点灯 / 电平不翻转 / 上电默认电平 | ai/contract.md | gpio-blink |
+| ADC 读数跳动 / 饱和 / 采样率不达标 | ai/contract.md | adc-sampling |
+| 串口控制台 / 收发丢字节 / 帧边界 | ai/contract.md | uart-console |
+| PWM 无输出 / 频率占空比不对 / 死区 | ai/contract.md | pwm-output |
+| I2C 卡死 / SDA 被拉低 / 扫描不到从机 | ai/contract.md | i2c-bus-recovery |
+| SPI 读回全 0/FF / 数据错位 / 片选时序 | ai/contract.md | spi-timing |
+| 单总线器件枚举不到 / 读数异常 | ai/contract.md | one-wire |
+| USB CDC 枚举不到 / 虚拟串口掉线 | ai/contract.md | usb-cdc-bringup |
 | ESP-IDF 工程问题（idf.py/sdkconfig/分区/Backtrace） | ai/contract.md | esp-idf-workflow |
 | Zephyr 工程问题（west/DTS overlay/Kconfig/sysbuild） | ai/contract.md | zephyr-workflow |
 | 读目标运行期变量/寄存器、探针连接、崩溃回溯 | ai/contract.md | target-inspection |

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { EmbedCtx } from '../lib/types';
 import { fmtDuration } from '../lib/toolMeta';
+import { FirmwareJobsSection } from './FirmwarePanels';
 import {
   IconPlay, IconStop, IconFlash, IconBuildFlash, IconRefresh, IconCheck, IconAlert, IconTerminal,
 } from './Icons';
@@ -323,6 +324,9 @@ export default function BuildPage({ ctx }: { ctx: EmbedCtx }) {
           </>
         )}
       </div>
+
+      {/* 固件引擎的后台任务（编译 / 生成 / 烧录）：只观察，不重复提供按钮 */}
+      <FirmwareJobsSection />
 
       <div className="ui-card mt-3 flex-1 min-h-0 flex flex-col overflow-hidden !rounded-[14px]">
         <div className="shrink-0 flex items-center gap-3 px-3.5 py-2 bg-[#f7f8fa] border-b border-black/[0.05]">

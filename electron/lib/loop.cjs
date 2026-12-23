@@ -264,6 +264,7 @@ function createAgentLoop(deps) {
       const MUTATION_TOOLS = new Set([
         'edit_file', 'write_file', 'restore_backup', 'run_command', 'build_project', 'flash_firmware', 'git_commit',
         'git_clone', 'init_project_protocol', 'project_update', 'serial_write', 'target_memory_write', 'rtt_write',
+        'ioc_apply', 'ioc_restore',
       ]);
       const callSeen = new Map();
       const readPathEpoch = new Map();

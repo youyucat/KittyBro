@@ -1,6 +1,11 @@
 ---
 name: build-verify
 description: Use when 需要构建嵌入式工程、判读编译错误/警告、核对 ELF/HEX/BIN/MAP 产物与 Flash/RAM 占用，或整理可复现的发布包与校验值。
+platforms: [any]
+applies_when: 构建失败、需要确认产物与 Flash/RAM 占用、发布前验证时
+verified_on: "2026-12 · 内置技能基线（通用经验，未逐板复验）"
+confidence: medium
+version: 2
 metadata:
   version: "1.0.0"
   owner: embedagent
@@ -38,3 +43,8 @@ metadata:
 - `[实测]`：本次构建的退出码、错误/警告统计、产物大小与哈希。
 - `[理论]`：根据 map/链接脚本推导的余量。
 - `[待实测]`：烧录后运行行为；未跑项写原因。
+
+## 完成判据
+
+- 构建退出码 0 且日志无新增 error；产物路径/大小/SHA-256 已记录。
+- 关键 warning 已解释或修掉，内存账无 overflow。

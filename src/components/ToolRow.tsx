@@ -647,8 +647,8 @@ export const IntermediateText = React.memo(function IntermediateText({ text, liv
 
 const TOOL_CATEGORY: Record<string, 'read' | 'edit' | 'search' | 'build' | 'cmd'> = {
   read_file: 'read',
-  edit_file: 'edit', write_file: 'edit',
-  search_text: 'search', register_lookup: 'search', symbol_lookup: 'search', code_map: 'search', schematic_analyze: 'search', board_config: 'search',
+  edit_file: 'edit', write_file: 'edit', ioc_apply: 'edit', ioc_restore: 'edit',
+  search_text: 'search', register_lookup: 'search', register_read: 'search', symbol_lookup: 'search', code_map: 'search', schematic_analyze: 'search', schematic_review: 'search', board_config: 'search', ioc_inspect: 'search', firmware_doctor: 'search',
   build_project: 'build', diagnose_build: 'build', verify_all: 'build', flash_firmware: 'build',
   run_command: 'cmd',
 };

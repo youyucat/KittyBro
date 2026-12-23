@@ -182,4 +182,86 @@ function parseBuildLog(lines) {
   };
 }
 
-module.exports = { parseBuildLog, inferCategory };
+/** 首因聚类（P1-3）：把同一次构建的多条 error 归并到“同一个根因”，
+ * 输出 first_cause + 每组建议 + （有编译数据库时）单文件最小复现命令。
+ * compileEntries: [{file, command, directory}]，可省略。 */
+function clusterDiagnostics(parsed, compileEntries) {
+  const p = parsed || {};
+  const errors = Array.isArray(p.errors) ? p.errors : [];
+  const groups = [];
+  const samplesOf = (pred, n) => errors.filter(pred).slice(0, n || 3).map((e) => ({ file: e.file || '', line: e.line || 0, message: String(e.message || '').slice(0, 200) }));
+
+  if (Array.isArray(p.envIssues) && p.envIssues.length) {
+    groups.push({ kind: 'env', key: '环境/工具链缺失', count: p.envIssues.length, samples: p.envIssues.slice(0, 3).map((m) => ({ message: String(m).slice(0, 220) })), advice: '先修环境：安装/加入 PATH 对应编译器、构建工具或 SDK（toolchain_doctor 可列出缺什么），不要按代码错误处理。' });
+  }
+  const headerNames = new Map();
+  for (const e of errors) {
+    if (e.category !== 'missing-header') continue;
+    const m = String(e.message || '').match(/(?:fatal error:\s*)?([\w./\\-]+\.(?:h|hpp|hh))(?::|\s|$)/i);
+    const key = m ? m[1] : '(未识别头文件)';
+    headerNames.set(key, (headerNames.get(key) || 0) + 1);
+  }
+  for (const [name, count] of headerNames) {
+    groups.push({ kind: 'missing-header', key: name, count, samples: samplesOf((e) => e.category === 'missing-header' && String(e.message || '').includes(name)), advice: `核对 ${name} 的 include 路径/组件依赖与拼写；CMake/ESP-IDF 需把该目录加入 include 或组件 REQUIRES。` });
+  }
+  for (const sym of (p.undefinedSymbols || [])) {
+    groups.push({ kind: 'undefined-symbol', key: sym, count: 1 + errors.filter((e) => e.symbol === sym).length, samples: samplesOf((e) => e.symbol === sym || String(e.message || '').includes(sym)), advice: `符号 ${sym} 未定义：确认对应 .c/.cpp 参与构建、库链接顺序正确，或用 semantic_query 查它的活跃实现。` });
+  }
+  for (const sym of (p.multipleDefinitions || [])) {
+    groups.push({ kind: 'multiple-definition', key: sym, count: 2, samples: samplesOf((e) => e.symbol === sym), advice: `符号 ${sym} 多重定义：检查是否把实现放进了头文件、是否重复加入源文件/库。` });
+  }
+  for (const ov of (p.regionOverflows || [])) {
+    groups.push({ kind: 'linker-overflow', key: ov.region, count: 1, bytes: ov.bytes, samples: samplesOf((e) => e.category === 'linker-overflow'), advice: `区域 ${ov.region} 溢出 ${ov.bytes} 字节：裁剪静态缓冲/大数组、去掉未用模块或调整链接脚本。` });
+  }
+  const byFile = new Map();
+  for (const e of errors) {
+    if (!['syntax', 'type', 'other'].includes(e.category)) continue;
+    const key = e.file || '(无文件)';
+    if (!byFile.has(key)) byFile.set(key, []);
+    byFile.get(key).push(e);
+  }
+  for (const [file, list] of byFile) {
+    const kind = list.some((e) => e.category === 'syntax') ? 'syntax' : list.some((e) => e.category === 'type') ? 'type' : 'other';
+    groups.push({ kind, key: file, count: list.length, samples: list.slice(0, 3).map((e) => ({ file: e.file || '', line: e.line || 0, message: String(e.message || '').slice(0, 200), code: e.code || '' })), advice: kind === 'syntax' ? `先修 ${file} 的语法/缺失分号等首错，后面的类型错误多半是连带。` : `按 ${file} 的首条错误逐条修，避免一次改多处。` });
+  }
+
+  // 首因排序：环境 > 缺头 > 未定义符号 > 多重定义 > 溢出 > 语法 > 类型 > 其他
+  const order = ['env', 'missing-header', 'undefined-symbol', 'multiple-definition', 'linker-overflow', 'syntax', 'type', 'other'];
+  const sorted = groups.slice().sort((a, b) => {
+    const d = order.indexOf(a.kind) - order.indexOf(b.kind);
+    return d !== 0 ? d : (b.count || 0) - (a.count || 0);
+  });
+  const first = sorted[0] || null;
+  let repro = null;
+  if (first) {
+    const isSrc = (f) => /\.(?:c|cc|cpp|cxx|s|S)$/.test(String(f || ''));
+    const candidate = isSrc(first.key) ? first.key
+      : ((first.samples || []).map((s) => s.file).find(isSrc))
+        || (errors.map((e) => e.file).find(isSrc))
+        || '';
+    const file = candidate;
+    const entries = Array.isArray(compileEntries) ? compileEntries : [];
+    if (entries.length) {
+      const base = String(file || '').replace(/\\/g, '/').split('/').pop();
+      const hit = (base && entries.find((e) => String(e && e.file || '').replace(/\\/g, '/').endsWith(base))) || (file ? null : entries[0]);
+      if (hit && hit.command) {
+        repro = {
+          file: file || String(hit.file || ''),
+          cwd: hit.directory || '',
+          command: `${hit.command} -fsyntax-only`,
+          note: file
+            ? '取自 compile_commands.json 的真实编译参数；-fsyntax-only 只做语法/类型检查，不产出目标文件。'
+            : '未在错误行定位到具体源文件：用编译数据库首条命令做最小复现（-fsyntax-only）。',
+        };
+      }
+    }
+  }
+  return {
+    groups: sorted.slice(0, 12),
+    first_cause: first,
+    minimal_repro: repro,
+    summary: { groups: sorted.length, errors: errors.length, kinds: Object.fromEntries(order.filter((k) => sorted.some((g) => g.kind === k)).map((k) => [k, sorted.filter((g) => g.kind === k).length])) },
+  };
+}
+
+module.exports = { parseBuildLog, inferCategory, clusterDiagnostics };
