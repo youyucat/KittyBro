@@ -1,7 +1,0 @@
-[
-  {
-    "directory": "build/Debug",
-    "file": "../../src/main.c",
-    "command": "arm-none-eabi-gcc -c ../../src/main.c -I../../include -mcpu=cortex-m4 -o main.o"
-  }
-]

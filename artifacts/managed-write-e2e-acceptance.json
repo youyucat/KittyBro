@@ -1,0 +1,16 @@
+{
+    "adapter":  "rm-electrical-basic",
+    "mainHead":  "016184a22f7678c662d8e26352a5dcf3760c7ffb",
+    "frozenCommit":  "af1e6c8fe4bae0b7f91eb843a98eff4dd6d7f79f",
+    "evidenceVerdict":  "pass",
+    "worktreeDiscarded":  true,
+    "verdictOutcome":  "pass",
+    "reviewStatus":  "accepted",
+    "taskId":  "task-1a2aca4cac2-7",
+    "reviewBranch":  "kittybro/managed-e2e-smoke",
+    "evidenceId":  "evidence-1a2ad322a49-7",
+    "verifierSession":  "session-1a2ad31ffbe-4",
+    "verdictId":  "verdict-1a2ad32584b-a",
+    "managedSession":  "session-1a2ad31721f-1",
+    "mainHasSmoke":  false
+}

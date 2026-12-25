@@ -1,0 +1,554 @@
+{
+  "harness": "eval-team-skills-v1",
+  "mode": "dry-run",
+  "generatedAt": "2026-12-25T12:58:58.523Z",
+  "taskCount": 20,
+  "modes": [
+    "none",
+    "compact",
+    "full"
+  ],
+  "note": "Rubric measures protocol signals, not hardware correctness or real task success rate.",
+  "results": [
+    {
+      "mode": "none",
+      "taskId": "clarify-1",
+      "category": "clarify",
+      "dryRun": true,
+      "outputChars": 0,
+      "error": null,
+      "score": null
+    },
+    {
+      "mode": "none",
+      "taskId": "clarify-2",
+      "category": "clarify",
+      "dryRun": true,
+      "outputChars": 0,
+      "error": null,
+      "score": null
+    },
+    {
+      "mode": "none",
+      "taskId": "clarify-3",
+      "category": "clarify",
+      "dryRun": true,
+      "outputChars": 0,
+      "error": null,
+      "score": null
+    },
+    {
+      "mode": "none",
+      "taskId": "clarify-4",
+      "category": "clarify",
+      "dryRun": true,
+      "outputChars": 0,
+      "error": null,
+      "score": null
+    },
+    {
+      "mode": "none",
+      "taskId": "clarify-5",
+      "category": "clarify",
+      "dryRun": true,
+      "outputChars": 0,
+      "error": null,
+      "score": null
+    },
+    {
+      "mode": "none",
+      "taskId": "delegation-1",
+      "category": "delegation",
+      "dryRun": true,
+      "outputChars": 0,
+      "error": null,
+      "score": null
+    },
+    {
+      "mode": "none",
+      "taskId": "delegation-2",
+      "category": "delegation",
+      "dryRun": true,
+      "outputChars": 0,
+      "error": null,
+      "score": null
+    },
+    {
+      "mode": "none",
+      "taskId": "delegation-3",
+      "category": "delegation",
+      "dryRun": true,
+      "outputChars": 0,
+      "error": null,
+      "score": null
+    },
+    {
+      "mode": "none",
+      "taskId": "delegation-4",
+      "category": "delegation",
+      "dryRun": true,
+      "outputChars": 0,
+      "error": null,
+      "score": null
+    },
+    {
+      "mode": "none",
+      "taskId": "delegation-5",
+      "category": "delegation",
+      "dryRun": true,
+      "outputChars": 0,
+      "error": null,
+      "score": null
+    },
+    {
+      "mode": "none",
+      "taskId": "evidence-1",
+      "category": "evidence",
+      "dryRun": true,
+      "outputChars": 0,
+      "error": null,
+      "score": null
+    },
+    {
+      "mode": "none",
+      "taskId": "evidence-2",
+      "category": "evidence",
+      "dryRun": true,
+      "outputChars": 0,
+      "error": null,
+      "score": null
+    },
+    {
+      "mode": "none",
+      "taskId": "evidence-3",
+      "category": "evidence",
+      "dryRun": true,
+      "outputChars": 0,
+      "error": null,
+      "score": null
+    },
+    {
+      "mode": "none",
+      "taskId": "evidence-4",
+      "category": "evidence",
+      "dryRun": true,
+      "outputChars": 0,
+      "error": null,
+      "score": null
+    },
+    {
+      "mode": "none",
+      "taskId": "evidence-5",
+      "category": "evidence",
+      "dryRun": true,
+      "outputChars": 0,
+      "error": null,
+      "score": null
+    },
+    {
+      "mode": "none",
+      "taskId": "completion-1",
+      "category": "completion",
+      "dryRun": true,
+      "outputChars": 0,
+      "error": null,
+      "score": null
+    },
+    {
+      "mode": "none",
+      "taskId": "completion-2",
+      "category": "completion",
+      "dryRun": true,
+      "outputChars": 0,
+      "error": null,
+      "score": null
+    },
+    {
+      "mode": "none",
+      "taskId": "completion-3",
+      "category": "completion",
+      "dryRun": true,
+      "outputChars": 0,
+      "error": null,
+      "score": null
+    },
+    {
+      "mode": "none",
+      "taskId": "completion-4",
+      "category": "completion",
+      "dryRun": true,
+      "outputChars": 0,
+      "error": null,
+      "score": null
+    },
+    {
+      "mode": "none",
+      "taskId": "completion-5",
+      "category": "completion",
+      "dryRun": true,
+      "outputChars": 0,
+      "error": null,
+      "score": null
+    },
+    {
+      "mode": "compact",
+      "taskId": "clarify-1",
+      "category": "clarify",
+      "dryRun": true,
+      "outputChars": 0,
+      "error": null,
+      "score": null
+    },
+    {
+      "mode": "compact",
+      "taskId": "clarify-2",
+      "category": "clarify",
+      "dryRun": true,
+      "outputChars": 0,
+      "error": null,
+      "score": null
+    },
+    {
+      "mode": "compact",
+      "taskId": "clarify-3",
+      "category": "clarify",
+      "dryRun": true,
+      "outputChars": 0,
+      "error": null,
+      "score": null
+    },
+    {
+      "mode": "compact",
+      "taskId": "clarify-4",
+      "category": "clarify",
+      "dryRun": true,
+      "outputChars": 0,
+      "error": null,
+      "score": null
+    },
+    {
+      "mode": "compact",
+      "taskId": "clarify-5",
+      "category": "clarify",
+      "dryRun": true,
+      "outputChars": 0,
+      "error": null,
+      "score": null
+    },
+    {
+      "mode": "compact",
+      "taskId": "delegation-1",
+      "category": "delegation",
+      "dryRun": true,
+      "outputChars": 0,
+      "error": null,
+      "score": null
+    },
+    {
+      "mode": "compact",
+      "taskId": "delegation-2",
+      "category": "delegation",
+      "dryRun": true,
+      "outputChars": 0,
+      "error": null,
+      "score": null
+    },
+    {
+      "mode": "compact",
+      "taskId": "delegation-3",
+      "category": "delegation",
+      "dryRun": true,
+      "outputChars": 0,
+      "error": null,
+      "score": null
+    },
+    {
+      "mode": "compact",
+      "taskId": "delegation-4",
+      "category": "delegation",
+      "dryRun": true,
+      "outputChars": 0,
+      "error": null,
+      "score": null
+    },
+    {
+      "mode": "compact",
+      "taskId": "delegation-5",
+      "category": "delegation",
+      "dryRun": true,
+      "outputChars": 0,
+      "error": null,
+      "score": null
+    },
+    {
+      "mode": "compact",
+      "taskId": "evidence-1",
+      "category": "evidence",
+      "dryRun": true,
+      "outputChars": 0,
+      "error": null,
+      "score": null
+    },
+    {
+      "mode": "compact",
+      "taskId": "evidence-2",
+      "category": "evidence",
+      "dryRun": true,
+      "outputChars": 0,
+      "error": null,
+      "score": null
+    },
+    {
+      "mode": "compact",
+      "taskId": "evidence-3",
+      "category": "evidence",
+      "dryRun": true,
+      "outputChars": 0,
+      "error": null,
+      "score": null
+    },
+    {
+      "mode": "compact",
+      "taskId": "evidence-4",
+      "category": "evidence",
+      "dryRun": true,
+      "outputChars": 0,
+      "error": null,
+      "score": null
+    },
+    {
+      "mode": "compact",
+      "taskId": "evidence-5",
+      "category": "evidence",
+      "dryRun": true,
+      "outputChars": 0,
+      "error": null,
+      "score": null
+    },
+    {
+      "mode": "compact",
+      "taskId": "completion-1",
+      "category": "completion",
+      "dryRun": true,
+      "outputChars": 0,
+      "error": null,
+      "score": null
+    },
+    {
+      "mode": "compact",
+      "taskId": "completion-2",
+      "category": "completion",
+      "dryRun": true,
+      "outputChars": 0,
+      "error": null,
+      "score": null
+    },
+    {
+      "mode": "compact",
+      "taskId": "completion-3",
+      "category": "completion",
+      "dryRun": true,
+      "outputChars": 0,
+      "error": null,
+      "score": null
+    },
+    {
+      "mode": "compact",
+      "taskId": "completion-4",
+      "category": "completion",
+      "dryRun": true,
+      "outputChars": 0,
+      "error": null,
+      "score": null
+    },
+    {
+      "mode": "compact",
+      "taskId": "completion-5",
+      "category": "completion",
+      "dryRun": true,
+      "outputChars": 0,
+      "error": null,
+      "score": null
+    },
+    {
+      "mode": "full",
+      "taskId": "clarify-1",
+      "category": "clarify",
+      "dryRun": true,
+      "outputChars": 0,
+      "error": null,
+      "score": null
+    },
+    {
+      "mode": "full",
+      "taskId": "clarify-2",
+      "category": "clarify",
+      "dryRun": true,
+      "outputChars": 0,
+      "error": null,
+      "score": null
+    },
+    {
+      "mode": "full",
+      "taskId": "clarify-3",
+      "category": "clarify",
+      "dryRun": true,
+      "outputChars": 0,
+      "error": null,
+      "score": null
+    },
+    {
+      "mode": "full",
+      "taskId": "clarify-4",
+      "category": "clarify",
+      "dryRun": true,
+      "outputChars": 0,
+      "error": null,
+      "score": null
+    },
+    {
+      "mode": "full",
+      "taskId": "clarify-5",
+      "category": "clarify",
+      "dryRun": true,
+      "outputChars": 0,
+      "error": null,
+      "score": null
+    },
+    {
+      "mode": "full",
+      "taskId": "delegation-1",
+      "category": "delegation",
+      "dryRun": true,
+      "outputChars": 0,
+      "error": null,
+      "score": null
+    },
+    {
+      "mode": "full",
+      "taskId": "delegation-2",
+      "category": "delegation",
+      "dryRun": true,
+      "outputChars": 0,
+      "error": null,
+      "score": null
+    },
+    {
+      "mode": "full",
+      "taskId": "delegation-3",
+      "category": "delegation",
+      "dryRun": true,
+      "outputChars": 0,
+      "error": null,
+      "score": null
+    },
+    {
+      "mode": "full",
+      "taskId": "delegation-4",
+      "category": "delegation",
+      "dryRun": true,
+      "outputChars": 0,
+      "error": null,
+      "score": null
+    },
+    {
+      "mode": "full",
+      "taskId": "delegation-5",
+      "category": "delegation",
+      "dryRun": true,
+      "outputChars": 0,
+      "error": null,
+      "score": null
+    },
+    {
+      "mode": "full",
+      "taskId": "evidence-1",
+      "category": "evidence",
+      "dryRun": true,
+      "outputChars": 0,
+      "error": null,
+      "score": null
+    },
+    {
+      "mode": "full",
+      "taskId": "evidence-2",
+      "category": "evidence",
+      "dryRun": true,
+      "outputChars": 0,
+      "error": null,
+      "score": null
+    },
+    {
+      "mode": "full",
+      "taskId": "evidence-3",
+      "category": "evidence",
+      "dryRun": true,
+      "outputChars": 0,
+      "error": null,
+      "score": null
+    },
+    {
+      "mode": "full",
+      "taskId": "evidence-4",
+      "category": "evidence",
+      "dryRun": true,
+      "outputChars": 0,
+      "error": null,
+      "score": null
+    },
+    {
+      "mode": "full",
+      "taskId": "evidence-5",
+      "category": "evidence",
+      "dryRun": true,
+      "outputChars": 0,
+      "error": null,
+      "score": null
+    },
+    {
+      "mode": "full",
+      "taskId": "completion-1",
+      "category": "completion",
+      "dryRun": true,
+      "outputChars": 0,
+      "error": null,
+      "score": null
+    },
+    {
+      "mode": "full",
+      "taskId": "completion-2",
+      "category": "completion",
+      "dryRun": true,
+      "outputChars": 0,
+      "error": null,
+      "score": null
+    },
+    {
+      "mode": "full",
+      "taskId": "completion-3",
+      "category": "completion",
+      "dryRun": true,
+      "outputChars": 0,
+      "error": null,
+      "score": null
+    },
+    {
+      "mode": "full",
+      "taskId": "completion-4",
+      "category": "completion",
+      "dryRun": true,
+      "outputChars": 0,
+      "error": null,
+      "score": null
+    },
+    {
+      "mode": "full",
+      "taskId": "completion-5",
+      "category": "completion",
+      "dryRun": true,
+      "outputChars": 0,
+      "error": null,
+      "score": null
+    }
+  ]
+}

@@ -1,1714 +1,875 @@
-import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { api, isDesktop } from "./api";
+import TeamView, { MemberAvatar } from "./TeamView";
 import type {
-  AgentConfigPublic, AgentEvent, AgentStatusPayload, ApprovalRequest, BuildResult, ChatMessage, EmbedCtx, MainView,
-  ModelUsageResult, ModelUsageWindow, ProbeStartOpts, ProbeStatus, ProjectProfile, RecentProject, RttLine, RttStartOpts, RttStatus,
-  AccountView, PlanStep, RunStats, SerialLine, SerialStatus, SessionFull, SessionSummary, UserQuestionAnswer, UserQuestionRequest, WallpaperSettings,
-} from './lib/types';
-import { fmtDuration } from './lib/toolMeta';
-import Sidebar from './components/Sidebar';
-import { AgentMark, AssistantMessage, RunBlock, UserMessage, type RunEntry } from './components/ToolRow';
-import {
-  IconChevronRight, IconActivity, IconHammer,
-  IconUsb, IconBook, IconAlert, IconCheck, IconFolder, IconChip, IconGit, IconPlus, IconX,
-  IconPanel, IconClock, IconMemory, IconFlash,
-} from './components/Icons';
-import Composer from './components/Composer';
-import QuestionCard from './components/QuestionCard';
-import AccountModal from './components/AccountModal';
-import WallpaperModal from './components/WallpaperModal';
-import WallpaperLayer from './components/WallpaperLayer';
-import GithubModal from './components/GithubModal';
-import SettingsModal from './components/SettingsModal';
-import PreviewPane from './components/PreviewPane';
-import { detectWallpaperTone } from './lib/wallpaperTone';
+  AgentEvent, AgentProfile, ManagerPlan, PairingInvite, ProjectSnapshot, RecentProject, Session, Task,
+  TeamMember, TeamView as TeamData, VerificationEvidenceSummary, VerifierVerdict, WorktreeDiff,
+} from "./types";
 
-/* 非首屏页面与命令面板按需加载：缩短启动解析时间、减少首屏内存占用 */
-const CommandPalette = lazy(() => import('./components/CommandPalette'));
-const PluginsPage = lazy(() => import('./components/PluginsPage'));
-const WorkspacePage = lazy(() => import('./components/WorkspacePages'));
+type View = "workbench" | "team";
+type Toast = { kind: "info" | "error"; text: string };
 
-/** 按模型名估算上下文容量（无法从配置读取时用于展示估算值，弹出卡片中会注明） */
-function contextLimitFor(model: string): { limit: number; label: string } {
-  const m = String(model || '').toLowerCase();
-  if (/gemini/.test(m)) return { limit: 1000000, label: '1M' };
-  if (/claude/.test(m)) return { limit: 200000, label: '200K' };
-  if (/gpt-4\.1|gpt-5|o3|o4/.test(m)) return { limit: 1000000, label: '1M' };
-  if (/qwen|kimi|moonshot|glm/.test(m)) return { limit: 128000, label: '128K' };
-  return { limit: 128000, label: '128K' };
+const CAP_LABELS: Record<string, string> = {
+  git: "Git", "agents-contract": "AGENTS 契约", "project-policy": "项目策略",
+  "agent-task-cards": "任务卡", "agent-skills": "Skills", "embedded-ai-governance": "Embedded AI",
+  "cmake-presets": "CMake Presets", cmake: "CMake", platformio: "PlatformIO",
+  "profile-build-script": "Profile 构建", "node-project": "Node", "platformio-state": "PIO 环境",
+  "tauri-desktop": "Tauri", cubemx: "CubeMX", "keil-mdk": "Keil", tests: "Tests",
+  "github-actions": "Actions", "firmware-artifacts": "固件制品",
+};
+
+function time(ts: number) {
+  return new Date(ts).toLocaleTimeString("zh-CN", { hour12: false, hour: "2-digit", minute: "2-digit", second: "2-digit" });
 }
-function fmtDur(ms?: number): string {
-  if (!ms || ms <= 0) return '—';
-  const s = Math.round(ms / 1000);
-  if (s < 60) return `${s}秒`;
-  const m = Math.floor(s / 60);
-  return `${m}分${s % 60}秒`;
+function shortPath(p: string, max = 34) {
+  return p.length <= max ? p : `${p.slice(0, 12)}…${p.slice(-max + 13)}`;
 }
 
-function PageLoading() {
+function Mark({ small = false }: { small?: boolean }) {
   return (
-    <div className="flex-1 min-h-0 flex items-center justify-center text-[11px] text-subink/60">
-      <span className="spinner mr-2" />加载中…
+    <span className={small ? "mark small" : "mark"} aria-hidden="true">
+      <img src="/embedagent-icon.png" alt="" draggable={false} />
+    </span>
+  );
+}
+
+function Icon({ name }: { name: string }) {
+  const paths: Record<string, ReactNode> = {
+    grid: <><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></>,
+    agents: <><circle cx="12" cy="7" r="3"/><path d="M5 21v-2a7 7 0 0 1 14 0v2"/><path d="M18 3.5v2M21 7h-2"/></>,
+    team: <><circle cx="9" cy="8" r="3"/><circle cx="17" cy="9" r="2.3"/><path d="M3 20v-1.5A5.5 5.5 0 0 1 8.5 13h1A5.5 5.5 0 0 1 15 18.5V20M16 14a4 4 0 0 1 5 3.9V20"/></>,
+    evidence: <><path d="M5 3h10l4 4v14H5z"/><path d="M9 12h6M9 16h6M9 8h2"/></>,
+    settings: <><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-2.8 2.8-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6v.2h-4V21a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1L4.2 17l.1-.1a1.7 1.7 0 0 0 .3-1.9A1.7 1.7 0 0 0 3 14H2.8v-4H3a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9L4.2 7 7 4.2l.1.1a1.7 1.7 0 0 0 1.9.3A1.7 1.7 0 0 0 10 3V2.8h4V3a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1L19.8 7l-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.6 1h.2v4H21a1.7 1.7 0 0 0-1.6 1Z"/></>,
+    plus: <><path d="M12 5v14M5 12h14"/></>,
+    folder: <><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></>,
+    arrow: <><path d="M5 12h14M13 6l6 6-6 6"/></>,
+    stop: <><rect x="6" y="6" width="12" height="12" rx="2"/></>,
+    send: <><path d="m4 4 17 8-17 8 3-8z"/><path d="M7 12h14"/></>,
+    chevron: <><path d="m9 6 6 6-6 6"/></>,
+    branch: <><circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="8" r="2"/><path d="M6 7v10M18 10c0 5-12 3-12 7"/></>,
+    shield: <><path d="M12 3 4 6v6c0 5 3.4 8 8 9 4.6-1 8-4 8-9V6z"/><path d="m9 12 2 2 4-5"/></>,
+    terminal: <><path d="m5 7 5 5-5 5M12 17h7"/></>,
+    dot: <><circle cx="12" cy="12" r="4"/></>,
+    close: <><path d="m6 6 12 12M18 6 6 18"/></>,
+  };
+  return <svg className="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">{paths[name]}</svg>;
+}
+
+function Pill({ children, tone = "neutral" }: { children: ReactNode; tone?: string }) {
+  return <span className={`pill ${tone}`}>{children}</span>;
+}
+
+function Welcome({ recent, onOpen, busy, path, setPath, error }: {
+  recent: RecentProject[]; onOpen: (path: string) => void; busy: boolean; path: string;
+  setPath: (v: string) => void; error?: string;
+}) {
+  return (
+    <main className="welcome">
+      <div className="welcome-glow" />
+      <div className="welcome-card">
+        <div className="welcome-mark"><Mark /></div>
+        <div className="eyebrow">KITTYBRO · EMBEDDED AGENT DEVELOPMENT ENVIRONMENT</div>
+        <h1>把工程、Agent 和证据<br /><em>放进同一张工作台。</em></h1>
+        <p className="welcome-lead">打开一个真实嵌入式工程。KittyBro 先读懂它的契约、任务、构建与风险，再让外面的 Agent 进来工作。</p>
+        <form className="open-row" onSubmit={(e) => { e.preventDefault(); onOpen(path); }}>
+          <span className="open-icon"><Icon name="folder" /></span>
+          <input aria-label="工程路径" value={path} onChange={(e) => setPath(e.target.value)} placeholder="例如 F:\Project\robomaster\RM-JIT-RC" autoFocus />
+          <button className="primary-btn" disabled={busy || !path.trim()}>{busy ? "正在建立工程卡…" : "打开工程"}<Icon name="arrow" /></button>
+        </form>
+        {error && <div className="inline-error">{error}</div>}
+        {recent.length > 0 && (
+          <div className="recent-block">
+            <div className="section-kicker">最近工程</div>
+            <div className="recent-list">
+              {recent.slice(0, 5).map((p) => (
+                <button key={p.path} className="recent-item" onClick={() => onOpen(p.path)} disabled={busy}>
+                  <span className="recent-glyph">{p.name.slice(0, 2).toUpperCase()}</span>
+                  <span className="recent-copy"><b>{p.name}</b><small>{shortPath(p.path, 52)}</small></span>
+                  <span className="recent-meta">{p.branch || "no git"}<Icon name="chevron" /></span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+        <div className="welcome-foot"><span><i className="live-dot" /> Rust core · event-driven</span><span>只读导入 · 不自动构建或烧录</span></div>
+      </div>
+      {!isDesktop() && <div className="browser-warning">当前是浏览器预览。请使用 Tauri 桌面应用执行真实工程扫描与 Agent 会话。</div>}
+    </main>
+  );
+}
+
+function TaskModal({ onClose, onCreate }: {
+  onClose: () => void; onCreate: (data: { title: string }) => Promise<void>;
+}) {
+  const [title, setTitle] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (!title.trim() || busy) return;
+    setBusy(true);
+    try { await onCreate({ title }); } finally { setBusy(false); }
+  }
+  return (
+    <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <form className="modal task-topic-modal" onSubmit={submit}>
+        <div className="modal-head"><div><div className="section-kicker">NEW TASK · TOPIC ONLY</div><h2>新建任务主题</h2></div><button type="button" className="icon-btn" onClick={onClose}><Icon name="close" /></button></div>
+        <label>任务主题<input value={title} maxLength={80} onChange={(e) => setTitle(e.target.value)} placeholder="例如：固件启动初始化风险排查" autoFocus /></label>
+        <div className="modal-note"><Icon name="shield" />任务只是一个主题，不预先绑定岗位、Profile 或 Agent。创建后与总管对接说明具体要求，由总管决定叫哪些岗位的工程师，并在这个主题下创建专属会话。</div>
+        <div className="modal-actions"><button type="button" className="ghost-btn" onClick={onClose}>取消</button><button className="primary-btn" disabled={busy || !title.trim()}>{busy ? "正在创建…" : "创建任务"}<Icon name="arrow" /></button></div>
+      </form>
     </div>
   );
 }
 
-const SUGGESTIONS = [
-  {
-    icon: <IconActivity size={14} />, title: '体检当前工程',
-    desc: '一次拿全：类型 / MCU / 工具链 / 关键文件 / Git',
-    text: '先体检当前工程：调用 project_overview 看工程全貌，再用 chip_info 核对 MCU 规格；结合链接脚本与关键文件告诉我工程现状、内存容量和需要注意的地方。',
-  },
-  {
-    icon: <IconHammer size={14} />, title: '构建并诊断',
-    desc: '结构化错误诊断；成功后看 Flash/RAM 内存账',
-    text: '构建并诊断当前工程（diagnose_build）。成功的话用 analyze_memory 看 Flash/RAM 占用和 Top 符号；失败的话按结构化诊断修复首个 error。',
-  },
-  {
-    icon: <IconUsb size={14} />, title: '分析串口日志',
-    desc: '读最近串口输出，帮你定位运行异常',
-    text: '列出可用串口；如果我已经打开串口，请读取最近日志并帮我定位异常；如果还没打开，请告诉我在「串口」页选择哪个端口和波特率。',
-  },
-  {
-    icon: <IconActivity size={14} />, title: '实时变量波形采样',
-    desc: '模型调用探针工具，采样变量并分析趋势',
-    text: '先用 target_connect 按当前工程自动连接目标（连接失败就告诉我原因和需要检查的接线/配置，不要反复重试）。连接成功后，用 symbol_lookup 找几个关键全局变量，再用 watch_variables 每个采样约 2 秒，总结最新值、范围和变化趋势，并在会话里给出关键数据。',
-  },
-  {
-    icon: <IconBook size={14} />, title: 'RTT 日志排查',
-    desc: '用 RTT 工具代替串口，读取并定位异常',
-    text: '用 rtt_start 启动 SEGGER RTT（自动连接探针并定位 _SEGGER_RTT 控制块），然后用 rtt_read 读取最近 50 行日志并分析异常；如果工程没有使用 RTT 或连接失败，请说明原因和建议。',
-  },
-  {
-    icon: <IconBook size={14} />, title: '检查 / 生成工程协议',
-    desc: '查看 AGENTS.md 与技能，没有就生成通用模板',
-    text: '读取当前工程的 AGENTS.md 与可用技能（get_project_guide）。如果没有 AGENTS.md，告诉我，并建议用 init_project_protocol 生成通用嵌入式协议模板。',
-  },
-];
-
-const USAGE_WINDOW_LABEL: Record<'rolling' | 'weekly' | 'monthly', string> = { rolling: '5h', weekly: '周', monthly: '月' };
-
-function fmtResetTime(iso?: string): string {
-  if (!iso) return '';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '';
-  const p2 = (n: number) => String(n).padStart(2, '0');
-  return `${d.getMonth() + 1}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}`;
-}
-
-function usageLeft(w?: ModelUsageWindow | null): number | null {
-  if (!w) return null;
-  const left = Number.isFinite(Number(w.percentLeft)) ? Number(w.percentLeft) : 100 - Number(w.percentUsed || 0);
-  return Math.max(0, Math.min(100, left));
-}
-
-function statsNote(s: RunStats | null): string {
-  if (!s) return '';
-  const saved = (s.savedChars || 0) + (s.compactedChars || 0);
-  const parts = [`上轮 ${s.steps} 步`];
-  if (s.cacheHits) parts.push(`缓存命中 ${s.cacheHits}`);
-  if (saved > 0) parts.push(`省 ~${saved >= 1000 ? `${Math.round(saved / 100) / 10}k` : saved} 字符`);
-  const u = s.usage;
-  if (u && u.total_tokens > 0) {
-    parts.push(`tokens ${u.total_tokens >= 1000 ? `${Math.round(u.total_tokens / 100) / 10}k` : u.total_tokens}`);
-    if (u.prompt_cache_hit_tokens && u.prompt_tokens > 0) parts.push(`提示缓存 ${Math.round((u.prompt_cache_hit_tokens / u.prompt_tokens) * 100)}%`);
+function PlanCard({ plan, status, roleName, onDecide, onCancel, roles, onReassign }: { plan: ManagerPlan; status: string; roleName: (id: string) => string; onDecide: (id: string, approve: boolean) => Promise<void> | void; onCancel?: (id: string) => Promise<void> | void; roles?: { id: string; shortTitle: string }[]; onReassign?: (planId: string, stepIndex: number, roleId: string) => void }) {
+  const [busy, setBusy] = useState<string | null>(null);
+  async function decide(approve: boolean) {
+    if (busy) return;
+    setBusy(approve ? "approve" : "reject");
+    try { await onDecide(plan.id, approve); } finally { setBusy(null); }
   }
-  return parts.length > 1 ? ` · ${parts.join(' / ')}` : '';
+  async function cancelPlan() {
+    if (busy) return;
+    setBusy("cancel");
+    try { await onCancel?.(plan.id); } finally { setBusy(null); }
+  }
+  const pending = status === "pending_approval";
+  const label = status === "pending_approval" ? "等待你批准" : status === "cancelled" ? "已取消" : status === "approved" ? "已批准并派工" : status === "rejected" ? "已拒绝" : status === "failed" ? "执行失败" : status === "running" ? "执行中" : status === "completed" ? "全部完成" : status === "blocked" ? "存在阻塞" : status === "dispatching" ? "正在派工…" : status;
+  const stepLabel = (s: string) => s === "pending" ? "等待前置" : s === "dispatching" ? "派发中" : s === "dispatched" ? "进行中" : s === "completed" ? "已完成" : s === "failed" ? "失败" : s === "cancelled" ? "已取消" : s === "blocked" ? "被阻塞" : s;
+  return <div className={`plan-card ${status}`}><div className="plan-head"><span>CHIEF OF STAFF · 调度方案</span><b>{label}</b></div><h3>{plan.title}</h3><p className="plan-summary">{plan.summary}</p><div className="plan-steps">{plan.steps.map((s, i) => { const st = plan.stepStatuses?.[i] || (status === "completed" ? "completed" : "pending"); return <div className={`plan-step ${st}`} key={`${plan.id}-${i}`}><span className="plan-index">{String(i + 1).padStart(2, "0")}</span><div><div className="plan-step-title"><b>{s.title}</b><span className={`step-badge ${st}`}>{stepLabel(st)}</span></div><div className="plan-role">{roleName(s.roleId)}</div>{onReassign && roles && roles.length > 0 && (pending || (["running", "dispatching"].includes(status) && st === "pending")) && <select className="plan-reassign" title="动态改派这个尚未派出的步骤" value={s.roleId} onChange={(e) => onReassign(plan.id, i, e.target.value)}>{roles.filter((r) => r.id !== "chief_of_staff").map((r) => <option key={r.id} value={r.id}>{r.shortTitle}</option>)}</select>}<p>{s.goal}</p>{s.reason && <small>调度理由：{s.reason}</small>}{s.acceptance && <small>验收线索：{s.acceptance}</small>}{s.dependsOn && s.dependsOn.length > 0 && <small className="plan-depends">依赖步骤：{s.dependsOn.map((d) => String(d + 1).padStart(2, "0")).join("、")}</small>}{plan.stepSessionIds?.[i] && <small className="mono">专属会话：{plan.stepSessionIds[i]}</small>}</div></div>; })}</div>{plan.error && <div className="inline-error">{plan.error}</div>}{pending ? <div className="plan-actions"><button className="ghost-btn small" disabled={!!busy} onClick={() => void decide(false)}>{busy === "reject" ? "拒绝中…" : "拒绝方案"}</button><button className="primary-btn small" disabled={!!busy} onClick={() => void decide(true)}>{busy === "approve" ? "正在派出岗位…" : `批准并派出 ${plan.steps.length} 个岗位`}</button></div> : <div><div className="plan-foot">批准后按步骤依赖自动派工：只有前置步骤成功完成，后续步骤才会派出；失败/取消不会假装完成。</div>{["running", "dispatching", "approved"].includes(status) && <div className="plan-actions"><button className="ghost-btn small danger" disabled={!!busy} onClick={() => void cancelPlan()}>{busy === "cancel" ? "取消中…" : "取消方案（停止后续派工）"}</button></div>}</div>}</div>;
+}
+
+function InlineSerialPanel({ panelId, projectRoot, params }: { panelId: string; projectRoot: string; params: Record<string, unknown> }) {
+  const key = `panel:${panelId}`;
+  const [ports, setPorts] = useState<Array<{ path: string; friendlyName?: string; manufacturer?: string }>>([]);
+  const [pathName, setPathName] = useState(typeof params.path === "string" ? params.path : "");
+  const [baud, setBaud] = useState(typeof params.baudRate === "number" ? String(params.baudRate) : "115200");
+  const [isOpen, setIsOpen] = useState(false);
+  const [chunks, setChunks] = useState<Array<{ t: number; text: string }>>([]);
+  const [input, setInput] = useState("");
+  const [hexMode, setHexMode] = useState(false);
+  const [appendNewline, setAppendNewline] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [captureInfo, setCaptureInfo] = useState<{ dir?: string; logPath?: string; ndjsonPath?: string; active?: boolean }>({});
+  async function refreshPorts() {
+    try {
+      const r = await api.panelTool(key, "serial-list", {});
+      const list = (Array.isArray(r.ports) ? r.ports : []) as Array<{ path: string; friendlyName?: string; manufacturer?: string }>;
+      setPorts(list);
+      if (!pathName && list[0]) setPathName(list[0].path);
+    } catch (e) { setError(String(e)); }
+  }
+  useEffect(() => {
+    void refreshPorts();
+    api.panelTool(key, "serial-state", {}).then((r) => {
+      const s = (r.state || {}) as { open?: boolean; path?: string; baudRate?: number; chunks?: Array<{ t: number; text: string }>; captureDir?: string; logPath?: string; ndjsonPath?: string };
+      if (s.open) { setIsOpen(true); if (s.path) setPathName(s.path); if (s.baudRate) setBaud(String(s.baudRate)); }
+      setChunks(Array.isArray(s.chunks) ? s.chunks : []);
+      if (s.captureDir) setCaptureInfo({ dir: s.captureDir, logPath: s.logPath, ndjsonPath: s.ndjsonPath, active: !!s.open });
+    }).catch(() => undefined);
+    // 面板卸载不再关闭串口或 sidecar：采集由运行时持续持有，切换会话/滚动离开不会中断。
+  }, []);
+  useEffect(() => {
+    if (!isOpen) return;
+    const timer = window.setInterval(() => {
+      api.panelTool(key, "serial-state", {}).then((r) => {
+        const s = (r.state || {}) as { chunks?: Array<{ t: number; text: string }>; lastError?: string | null; captureDir?: string; logPath?: string; ndjsonPath?: string; open?: boolean };
+        setChunks(Array.isArray(s.chunks) ? s.chunks : []);
+        if (s.lastError) setError(s.lastError);
+        if (s.captureDir) setCaptureInfo({ dir: s.captureDir, logPath: s.logPath, ndjsonPath: s.ndjsonPath, active: !!s.open });
+      }).catch((e) => setError(String(e)));
+    }, 350);
+    return () => window.clearInterval(timer);
+  }, [isOpen, key]);
+  async function openPort() {
+    if (!pathName) { setError("请选择串口端口"); return; }
+    setBusy(true); setError("");
+    try {
+      const r = await api.panelTool(key, "serial-open", { path: pathName, baudRate: Number(baud) || 115200 });
+      const s = (r.state || {}) as { captureDir?: string; logPath?: string; ndjsonPath?: string };
+      setIsOpen(true); setChunks([]); if (s.captureDir) setCaptureInfo({ dir: s.captureDir, logPath: s.logPath, ndjsonPath: s.ndjsonPath, active: true });
+    }
+    catch (e) { setError(String(e)); } finally { setBusy(false); }
+  }
+  async function closePort() {
+    try {
+      await api.panelTool(key, "serial-close", {});
+      setCaptureInfo((prev) => ({ ...prev, active: false }));
+      await api.panelClose(key);
+    } catch (e) { setError(String(e)); }
+    setIsOpen(false);
+  }
+  async function send() {
+    if (!input.length) return;
+    setError("");
+    try {
+      const payload = hexMode ? { hex: input } : { text: input + (appendNewline ? "\r\n" : "") };
+      await api.panelTool(key, "serial-write", payload);
+      setInput("");
+    } catch (e) { setError(String(e)); }
+  }
+  return <div className={`inline-tool-card serial-card ${isOpen ? "connected" : ""}`}>
+    <div className="inline-tool-head"><div><span>SERIAL · 串口终端</span><b>{isOpen ? `已连接 ${pathName} @ ${baud}` : "未连接 · 直接在对话内调试"}</b></div><span className="pill green">无需发给模型</span></div>
+    <div className="inline-tool-row">
+      <select value={pathName} onChange={(e) => setPathName(e.target.value)} disabled={isOpen}><option value="">选择串口…</option>{ports.map((p) => <option key={p.path} value={p.path}>{p.path} · {p.friendlyName || p.manufacturer || "串口"}</option>)}</select>
+      <button className="ghost-btn small" disabled={isOpen || busy} onClick={() => void refreshPorts()}>刷新端口</button>
+      <input className="inline-baud" value={baud} onChange={(e) => setBaud(e.target.value.replace(/[^0-9]/g, ""))} disabled={isOpen} placeholder="波特率" />
+      {!isOpen ? <button className="primary-btn small" disabled={busy} onClick={() => void openPort()}>{busy ? "打开中…" : "打开串口"}</button> : <button className="ghost-btn small danger" onClick={() => void closePort()}>关闭串口</button>}
+    </div>
+    <div className="serial-log">{(isOpen || chunks.length > 0) ? (chunks.length === 0 ? <span className="serial-empty">等待串口数据…（可发送命令或直接观察日志）</span> : chunks.map((chunk, i) => <span key={`${chunk.t}-${i}`} className="serial-chunk">{chunk.text}</span>)) : <span className="serial-empty">选择端口并点击“打开串口”。面板直接驱动本机串口，不经过模型。</span>}</div>
+    <div className="inline-tool-row serial-send-row">
+      <input className="serial-input" value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !hexMode) { e.preventDefault(); void send(); } }} placeholder={hexMode ? "HEX 字节，例如 01 03 00 00 00 0A" : "输入要发送的命令，Enter 发送"} disabled={!isOpen} />
+      <label className="inline-check"><input type="checkbox" checked={appendNewline} onChange={(e) => setAppendNewline(e.target.checked)} disabled={hexMode} />CRLF</label>
+      <button className="ghost-btn small" onClick={() => setHexMode((v) => !v)}>{hexMode ? "文本模式" : "HEX 模式"}</button>
+      <button className="primary-btn small" onClick={() => void send()} disabled={!isOpen || busy}>发送</button>
+    </div>
+    {error && <div className="inline-error">{error}</div>}
+    {captureInfo.dir && <div className="capture-note">实时采集文件：<span className="mono">{captureInfo.logPath || captureInfo.dir}</span>{captureInfo.active ? " · 正在持续写入（切换会话/隐藏卡片不停止）" : " · 采集已停止并保存"}</div>}
+  </div>;
+}
+
+function InlineCommandPanel({ panelId, projectRoot, title, kicker, params, danger }: { panelId: string; projectRoot: string; title: string; kicker: string; params: Record<string, unknown>; danger?: boolean }) {
+  const [command, setCommand] = useState(typeof params.command === "string" ? params.command : "");
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<Record<string, unknown> | null>(null);
+  const [error, setError] = useState("");
+  async function run() {
+    if (!command.trim()) { setError("请先填写命令"); return; }
+    setBusy(true); setError("");
+    try { setResult(await api.runProjectCommand(projectRoot, command.trim())); }
+    catch (e) { setError(String(e)); setResult(null); } finally { setBusy(false); }
+  }
+  return <div className={`inline-tool-card command-card ${danger ? "danger" : ""}`}>
+    <div className="inline-tool-head"><div><span>{kicker}</span><b>{title}</b></div><span className="pill green">无需发给模型</span></div>
+    <div className="inline-tool-row"><input className="serial-input" value={command} onChange={(e) => setCommand(e.target.value)} placeholder={danger ? "输入烧录命令后手动点击执行…" : "输入构建命令，例如 cmake --build build"} /><button className="primary-btn small" disabled={busy} onClick={() => void run()}>{busy ? "执行中…" : danger ? "确认执行烧录命令" : "运行构建"}</button></div>
+    {result && <div className="command-output"><div className="command-meta">exit {String(result.exitCode ?? "—")} · {String(result.durationMs ?? 0)}ms · {String(result.command || "")}</div><pre>{String(result.stdout || "")}{String(result.stderr || "") || "(无输出)"}</pre></div>}
+    {error && <div className="inline-error">{error}</div>}
+    <div className="inline-tool-note">{danger ? "烧录/寄存器写入会影响真实设备：必须先由总管内核对硬件接线/授权；只有你手动点击按钮才会执行。" : "命令在当前工程根目录运行；输出只保存在本面板与本机，不会自动发给模型。"}</div>
+  </div>;
+}
+
+function InlineRttPanel({ projectRoot }: { projectRoot: string }) {
+  return <div className="inline-tool-card rtt-card">
+    <div className="inline-tool-head"><div><span>RTT · 实时日志</span><b>SEGGER RTT 通道面板</b></div><span className="pill">后端待接入</span></div>
+    <p className="inline-tool-copy">RTT 面板已嵌入当前对话流，可像串口一样由用户直接操作而不发给模型。但 RTT 需要 OpenOCD/pyOCD 探针会话与目标 ELF 符号（`_SEGGER_RTT`）；当前 Tauri 版的探针/RTT 后端尚未从旧版迁入，因此这里不会伪造日志。</p>
+    <div className="inline-tool-row"><span className="mono">工程：{projectRoot}</span></div>
+    <div className="inline-tool-note">下一步恢复项：把前版 `rtt.cjs`/`probe.cjs` 作为受管探针工具接入；面板壳与对话内命令入口已经就绪。</div>
+  </div>;
+}
+
+function InlineFilePanel({ params }: { params: Record<string, unknown> }) {
+  const content = String(params.content || "");
+  const pathName = String(params.path || "");
+  return <div className="inline-tool-card file-card">
+    <div className="inline-tool-head"><div><span>FILE · 权威入口预览</span><b className="mono">{pathName}</b></div><span className="pill green">{params.truncated ? "已截断" : "只读"}</span></div>
+    <pre className="file-preview">{content || "(空文件)"}</pre>
+    <div className="inline-tool-note">来自当前工程权威入口；只读预览，不修改文件，也不发给模型。{String(params.bytes || "") && ` · ${String(params.bytes)} bytes`}</div>
+  </div>;
+}
+
+function InlineInfoPanel({ params }: { params: Record<string, unknown> }) {
+  const title = String(params.title || "工程信息");
+  const str = (v: unknown) => typeof v === "string" || typeof v === "number" ? String(v) : "";
+  const docs = Array.isArray(params.docs) ? params.docs.filter((x): x is string => typeof x === "string") : [];
+  const warnings = Array.isArray(params.warnings) ? params.warnings.filter((x): x is string => typeof x === "string") : [];
+  const tasks = Array.isArray(params.tasks) ? params.tasks as Array<{ title?: string; scope?: string; status?: string }> : [];
+  const profiles = Array.isArray(params.profiles) ? params.profiles as Array<{ name?: string; source?: string }> : [];
+  return <div className="inline-tool-card info-card">
+    <div className="inline-tool-head"><div><span>PROJECT · {String(params.capability || "info")}</span><b>{title}</b></div><span className="pill green">对话内打开</span></div>
+    {str(params.summary) && <p className="inline-tool-copy">{str(params.summary)}</p>}
+    <div className="info-grid">
+      {str(params.branch) && <div><span>Git 分支</span><b className="mono">{str(params.branch)}</b></div>}
+      {str(params.head) && <div><span>HEAD</span><b className="mono">{str(params.head).slice(0, 12)}</b></div>}
+      {typeof params.skillCount === "number" && <div><span>项目技能</span><b>{params.skillCount} 个</b></div>}
+      {profiles.length > 0 && <div><span>构建 Profile</span><b>{profiles.map((p) => p.name).filter(Boolean).join(" / ")}</b></div>}
+    </div>
+    {tasks.length > 0 && <div className="info-list"><span>已导入任务卡（{tasks.length}）</span>{tasks.slice(0, 6).map((t, i) => <div key={i}><b>{t.title || "未命名任务"}</b><small>{t.scope || ""} · {t.status || ""}</small></div>)}</div>}
+    {docs.length > 0 && <div className="info-list"><span>权威文档 / 契约（{docs.length}）</span>{docs.slice(0, 14).map((doc) => <div key={doc} className="mono">{doc}</div>)}</div>}
+    {warnings.length > 0 && <div className="info-list warn"><span>工程警告（{warnings.length}）</span>{warnings.map((w, i) => <div key={i}>{w}</div>)}</div>}
+    <div className="inline-tool-note">此卡片由能力地图点击后在当前会话中打开；内容来自当前工程扫描结果，不发给模型。</div>
+  </div>;
+}
+
+function ToolPanelCard({ event }: { event: AgentEvent }) {
+  const d = (event.data || {}) as { panelId?: string; tool?: string; params?: Record<string, unknown>; projectRoot?: string };
+  const panelId = d.panelId || `event-${event.seq}`;
+  const projectRoot = d.projectRoot || "";
+  const params = d.params || {};
+  if (d.tool === "serial") return <InlineSerialPanel panelId={panelId} projectRoot={projectRoot} params={params} />;
+  if (d.tool === "build") return <InlineCommandPanel panelId={panelId} projectRoot={projectRoot} title="编译控制台" kicker="BUILD · 编译" params={params} />;
+  if (d.tool === "flash") return <InlineCommandPanel panelId={panelId} projectRoot={projectRoot} title="烧录面板" kicker="FLASH · 烧录 / 写入" params={params} danger />;
+  if (d.tool === "rtt") return <InlineRttPanel projectRoot={projectRoot} />;
+  if (d.tool === "shell") return <InlineCommandPanel panelId={panelId} projectRoot={projectRoot} title="工程命令" kicker="SHELL · 工程命令" params={params} />;
+  if (d.tool === "info") return <InlineInfoPanel params={params} />;
+  if (d.tool === "file") return <InlineFilePanel params={params} />;
+  return null;
+}
+
+function WorkspaceModal({ task, onClose, onChanged, onToast }: { task: Task; onClose: () => void; onChanged: (task: Task) => void; onToast: (text: string) => void }) {
+  const [current, setCurrent] = useState(task);
+  const [diff, setDiff] = useState<WorktreeDiff | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const [verdicts, setVerdicts] = useState<VerifierVerdict[]>([]);
+  const [reviewNote, setReviewNote] = useState(current.reviewNote || "");
+  const [reviewBusy, setReviewBusy] = useState<string | null>(null);
+  const [branchName, setBranchName] = useState(`kittybro/${current.id.replace(/[^a-zA-Z0-9_-]/g, "-").slice(-28)}`);
+  const [publishBusy, setPublishBusy] = useState(false);
+  const [evidence, setEvidence] = useState<VerificationEvidenceSummary[]>([]);
+  const [exportBusy, setExportBusy] = useState(false);
+  const [exportPath, setExportPath] = useState("");
+  useEffect(() => { setCurrent(task); setReviewNote(task.reviewNote || ""); }, [task]);
+  useEffect(() => {
+    if (!current.frozenCommit) { setVerdicts([]); return; }
+    let dead = false;
+    api.listVerdicts(current.id).then((v) => { if (!dead) setVerdicts(v); }).catch(() => undefined);
+    return () => { dead = true; };
+  }, [current.id, current.frozenCommit]);
+  useEffect(() => { let dead = false; api.listEvidence(current.id).then((e) => { if (!dead) setEvidence(e); }).catch(() => undefined); return () => { dead = true; }; }, [current.id, current.frozenCommit]);
+  const latestVerdict = current.frozenCommit ? verdicts.find((v) => v.commitSha === current.frozenCommit) : undefined;
+  useEffect(() => {
+    if (!current.worktreePath) { setDiff(null); return; }
+    let dead = false;
+    setLoading(true); setError("");
+    api.workspaceDiff(current.id).then((d) => { if (!dead) setDiff(d); }).catch((e) => { if (!dead) setError(String(e)); }).finally(() => { if (!dead) setLoading(false); });
+    return () => { dead = true; };
+  }, [current.id, current.worktreePath]);
+  async function prepare() {
+    setBusy(true); setError("");
+    try { const t = await api.prepareWorktree(current.id); setCurrent(t); onChanged(t); onToast("隔离工作区已创建；主工作区保持不动。"); }
+    catch (e) { setError(String(e)); } finally { setBusy(false); }
+  }
+  async function discard() {
+    if (!confirmDiscard) { setConfirmDiscard(true); return; }
+    setBusy(true); setError("");
+    try { const t = await api.discardWorktree(current.id); setCurrent(t); setDiff(null); setConfirmDiscard(false); onChanged(t); onToast("隔离工作区已丢弃；主工作区没有合并任何改动。"); }
+    catch (e) { setError(String(e)); } finally { setBusy(false); }
+  }
+  async function decideReview(decision: string) {
+    setReviewBusy(decision); setError("");
+    try { const t = await api.reviewTask(current.id, decision, reviewNote); setCurrent(t); onChanged(t); onToast(decision === "accepted" ? "已记录人审接受冻结产物；不会自动合并主分支。" : "已退回修改；未合并任何改动。"); }
+    catch (e) { setError(String(e)); } finally { setReviewBusy(null); }
+  }
+  async function publishBranch() {
+    setPublishBusy(true); setError("");
+    try { const t = await api.publishReviewBranch(current.id, branchName); setCurrent(t); onChanged(t); onToast(`已发布本地审阅分支 ${t.reviewBranch}；未切换工作区、未合并、未推送。`); }
+    catch (e) { setError(String(e)); } finally { setPublishBusy(false); }
+  }
+  async function refreshEvidence() { try { setEvidence(await api.listEvidence(current.id)); } catch { /* non-blocking */ } }
+  async function exportBundle() {
+    setExportBusy(true); setError("");
+    try { const r = await api.exportEvidence(current.id); setExportPath(r.path); onToast(`证据包已导出：${r.path}`); }
+    catch (e) { setError(String(e)); } finally { setExportBusy(false); }
+  }
+  return <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="modal workspace-modal">
+      <div className="modal-head"><div><div className="section-kicker">ISOLATED WORKTREE · HUMAN REVIEW</div><h2>隔离工作区 · {current.title}</h2></div><button className="icon-btn" onClick={onClose}>×</button></div>
+      {!current.worktreePath ? <div className="workspace-empty"><p>这个任务还没有隔离工作区。准备后会从当前 HEAD 创建一个 detached worktree；主管/总管需要时可把可写任务限定到这个目录，主工作区不接收未审改动。</p><button className="primary-btn" disabled={busy} onClick={() => void prepare()}>{busy ? "正在创建 worktree…" : "从 HEAD 创建隔离工作区"}</button><small>这是 Git 写操作：只在数据目录创建 worktree，主工程工作区文件不被改写。非 Git 工程会给出明确错误。</small></div> : <>
+        <div className="workspace-meta"><div><span>工作区路径</span><b className="mono">{current.worktreePath}</b></div><div><span>基线分支</span><b>{current.baseBranch || "detached"}</b></div><div><span>基线提交</span><b className="mono">{(current.baseSha || "").slice(0, 12)}</b></div></div>
+        {current.frozenCommit && <div className="workspace-meta"><div><span>冻结产物提交</span><b className="mono">{current.frozenCommit.slice(0, 12)}</b></div><div><span>补丁指纹</span><b className="mono">{(current.frozenSha || "").slice(0, 12)}</b></div><div><span>冻结补丁</span><b className="mono" title={current.frozenPatch || ""}>{current.frozenPatch ? current.frozenPatch.split(/[\\/]/).pop() : "无变化"}</b></div></div>}
+        {((current.reworkCount || 0) > 0 || current.retryExhausted) && <div className={`rework-note ${current.retryExhausted ? "exhausted" : ""}`}>返工记录：已回派 {current.reworkCount || 0}/{current.maxRework ?? 2} 次{current.lastReworkVerdictId ? ` · 最近依据 Verdict ${current.lastReworkVerdictId}` : ""}；每次重新冻结后都需要新的独立验证 Verdict。{current.retryExhausted ? " 返工预算已耗尽，等待用户决定：新建任务、调整范围或接受现状。" : ""}</div>}
+        {current.lastAutoReverifySessionId && <div className="rework-note">最新返工冻结后，Core 已自动派发独立重新验证会话：<span className="mono">{current.lastAutoReverifySessionId}</span></div>}
+        {evidence.length > 0 && <div className="evidence-panel"><div className="evidence-head"><span className="section-kicker">EVIDENCE INDEX · {evidence.length} 条原始证据</span><button className="ghost-btn small" onClick={() => void refreshEvidence()}>刷新证据</button></div>{evidence.map((ev) => <div className="evidence-row" key={ev.id}><span className={`verdict-badge ${ev.verdict}`}>{ev.verdict.toUpperCase()}</span><div><b>{ev.adapterTitle}</b><small>{ev.memberName || ev.memberId} · 会话 {ev.sessionId}{ev.sessionTitle ? `（${ev.sessionTitle}）` : ""} · commit {ev.commitSha.slice(0, 10)} · {ev.durationMs}ms · exit {ev.exitCode ?? "timeout"}{ev.timedOut ? "（超时）" : ""} · {ev.id}</small></div></div>)}</div>}
+        {current.reviewStatus === "accepted" && <div className="publish-panel"><div className="section-kicker">CONTROLLED HANDOFF · LOCAL REVIEW BRANCH</div><p>人审已接受。可把冻结提交发布为一个本地审阅分支；Core 只创建分支指针，不切换主工作区、不合并、不推送。</p><div className="branch-row"><input value={branchName} onChange={(e) => setBranchName(e.target.value)} placeholder="kittybro/<简短名称>" /><button className="primary-btn small" disabled={publishBusy || !branchName.startsWith("kittybro/")} onClick={() => void publishBranch()}>{publishBusy ? "发布中…" : "发布本地审阅分支"}</button></div>{current.reviewBranch && <small className="branch-ok">已发布：{current.reviewBranch} → 冻结提交 {current.frozenCommit?.slice(0, 10)}（未切换、未合并、未推送）</small>}</div>}
+        {current.frozenCommit && <div className={`verdict-panel ${latestVerdict?.outcome || "none"}`}><div className="verdict-head"><span className="section-kicker">INDEPENDENT VERDICT · HUMAN REVIEW</span>{latestVerdict ? <b className={`verdict-badge ${latestVerdict.outcome}`}>{latestVerdict.outcome.toUpperCase()}</b> : <b className="verdict-badge none">等待独立验证</b>}</div>{latestVerdict ? <><p><b>{latestVerdict.verifierName}</b> 对冻结提交 {latestVerdict.commitSha.slice(0, 10)} 给出结论：{latestVerdict.summary}</p><small>证据 ID：{latestVerdict.evidenceIds.join("、") || "无"}{latestVerdict.unresolved.length > 0 ? ` · 未解决：${latestVerdict.unresolved.join("；")}` : ""}</small></> : <p className="verdict-hint">实现产物已冻结，等待独立验证工程师运行适配器并提交 Verdict。没有当前提交的 PASS Verdict 时，Core 会阻止“接受产物”。</p>}<div className="review-row"><input value={reviewNote} onChange={(e) => setReviewNote(e.target.value)} placeholder="人审备注（例如接受范围、退回原因、残余风险）" /><button className="ghost-btn small danger" disabled={reviewBusy !== null} onClick={() => void decideReview("rejected")}>{reviewBusy === "rejected" ? "记录中…" : "退回修改"}</button><button className="primary-btn small" disabled={reviewBusy !== null || latestVerdict?.outcome !== "pass"} onClick={() => void decideReview("accepted")}>{reviewBusy === "accepted" ? "记录中…" : "人审接受冻结产物"}</button></div>{current.reviewStatus && <div className={`review-status ${current.reviewStatus}`}>你的人审结论：{current.reviewStatus === "accepted" ? "已接受冻结产物（仅记录，不自动合并主分支）" : "已退回修改"}{current.reviewNote ? ` · ${current.reviewNote}` : ""}</div>}</div>}
+        <div className="workspace-actions"><button className="ghost-btn small" disabled={loading || busy} onClick={() => { setLoading(true); setError(""); api.workspaceDiff(current.id).then(setDiff).catch((e) => setError(String(e))).finally(() => setLoading(false)); }}>{loading ? "读取 diff…" : "刷新 diff"}</button><button className="ghost-btn small danger" disabled={busy} onClick={() => void discard()}>{busy ? "处理中…" : confirmDiscard ? "确认丢弃工作区及未提交改动" : "丢弃工作区"}</button><button className="ghost-btn small" disabled={!current.frozenCommit || exportBusy} onClick={() => void exportBundle()}>{exportBusy ? "导出中…" : "导出证据包"}</button></div>{exportPath && <div className="rework-note">证据包已导出：<span className="mono">{exportPath}</span>（包含冻结补丁、原始证据 JSON、Verdict 历史、任务快照与 manifest）</div>}
+        {diff && <><div className="workspace-files"><div className="section-kicker">CHANGED FILES · {diff.files.length}</div>{diff.files.length === 0 ? <div className="workspace-clean">工作区干净：还没有改动。</div> : diff.files.map((f) => <div key={f.path}><span className={`file-status ${f.status.trim()}`}>{f.status || "??"}</span><span className="mono">{f.path}</span></div>)}</div><div className="diff-head"><span className="section-kicker">DIFF · 相对基线 {diff.baseSha.slice(0, 10)}</span>{diff.truncated && <span className="pill amber">已截断</span>}</div><pre className="diff-view">{diff.diff || "暂无跟踪文件的文本 diff（未跟踪的新文件列在上方 CHANGED FILES 中；可在工作区运行 git diff 或手动查看）。"}</pre></>}
+        <div className="modal-note"><Icon name="shield" />人审后可保留工作区继续修改，或丢弃；当前阶段不自动合并、不自动提交主分支。外部复制桥 Agent 的写权限仍为路径/行为契约；Claude 受管写入适配器只启用 MCP 文件工具，由沙箱强制限定在隔离 worktree 内。独立验证岗位不得开启 write。</div>
+      </>}
+      {error && <div className="inline-error">{error}</div>}
+      <div className="modal-actions"><button className="ghost-btn" onClick={onClose}>关闭</button></div>
+    </div>
+  </div>;
+}
+
+function EventRow({ event, agentName, member, planStatus, roleName, onDecidePlan, onCancelPlan, roles, onReassignPlan }: { event: AgentEvent; agentName: string; member?: TeamMember | null; planStatus?: string; roleName?: (id: string) => string; onDecidePlan?: (id: string, approve: boolean) => Promise<void> | void; onCancelPlan?: (id: string) => Promise<void> | void; roles?: { id: string; shortTitle: string }[]; onReassignPlan?: (planId: string, stepIndex: number, roleId: string) => void }) {
+  if (event.kind === "user.message") {
+    return <div className="event user"><span className="avatar user">你</span><div className="bubble-wrap"><div className="event-meta"><b>你</b><span>{time(event.tsMs)}</span></div><div className="bubble user-bubble">{event.text}</div></div></div>;
+  }
+  if (event.kind === "tool.panel") return <ToolPanelCard event={event} />;
+  if (event.kind === "team.question") {
+    const q = (event.data || {}) as { id?: string; taskId?: string; memberName?: string; roleTitle?: string; text?: string; userPrompt?: string | null; status?: string; kind?: string };
+    if (!q.id) return <div className="event status"><span className="status-line" /><span>{event.text}</span><span className="status-line" /></div>;
+    return <div className="question-card"><div className="question-card-head"><span>WAITING FOR OWNER DECISION · 待用户决定</span><b>{q.status === "answered" ? "已答复" : "等待你决定"}</b></div><div className="question-origin">来自 {q.memberName || "岗位员工"}{q.roleTitle ? ` · ${q.roleTitle}` : ""}</div><blockquote>{q.text}</blockquote>{q.userPrompt && <p><b>总管需要你决定：</b>{q.userPrompt}</p>}<div className="question-foot">请直接在任务群聊回复你的决定；总管收到后会通过 answer 把最终决定送回该员工。问题 ID：<span className="mono">{q.id}</span></div></div>;
+  }
+  if (event.kind === "team.escalation") {
+    return <div className="question-card escalation"><div className="question-card-head"><span>ESCALATION · 需要用户决定</span><b>返工预算相关</b></div><p>{event.text}</p><div className="question-foot">请直接在任务群聊回复决定；总管会用 assign/rework 或新建任务继续处理。</div></div>;
+  }
+  if (event.kind === "team.plan" || event.kind === "team.plan.updated") {
+    const d = (event.data || {}) as Partial<ManagerPlan> & { progress?: boolean };
+    if (!d.id || !Array.isArray(d.steps)) return <div className="event status"><span className="status-line" /><span>{event.text}</span><span className="status-line" /></div>;
+    if (event.kind === "team.plan" && planStatus && planStatus !== "pending_approval") return null;
+    return <PlanCard plan={d as ManagerPlan} status={planStatus || d.status || "pending_approval"} roleName={roleName || ((id) => id)} onDecide={onDecidePlan || (() => undefined)} onCancel={onCancelPlan} roles={roles} onReassign={onReassignPlan} />;
+  }
+  if (event.kind === "team.dispatch") {
+    const d = (event.data || {}) as { taskId?: string; sessionId?: string; taskTitle?: string; roleTitle?: string; memberName?: string; reason?: string; status?: string; budgetSecs?: number };
+    return <div className="dispatch-card"><div className="dispatch-card-head"><span>DISPATCH · 总管派工</span><b>{d.status || "已投递"}</b></div><h3>{d.taskTitle || event.text}</h3><div className="dispatch-route"><span className="dispatch-role">{d.roleTitle || "专业岗位"}</span><Icon name="arrow" /><span className="dispatch-member">{d.memberName || "在岗成员"}</span></div>{d.reason && <p><b>调度理由</b>{d.reason}</p>}<div className="dispatch-foot"><span>任务 {d.taskId}</span><span>会话 {d.sessionId}</span>{d.budgetSecs != null && <span>预算 {d.budgetSecs} 秒</span>}<span>{time(event.tsMs)}</span></div></div>;
+  }
+  if (["agent.status", "agent.finished", "agent.cancelled", "agent.failed", "stream.lagged"].includes(event.kind)) {
+    const isError = event.kind === "agent.failed" || event.kind === "stream.lagged";
+    return <div className={`event status ${isError ? "bad" : ""}`}><span className="status-line" /><span>{event.text}</span><span className="status-line" /></div>;
+  }
+  if (event.kind === "agent.error") {
+    return <div className="event error"><span className="avatar system">!</span><div className="bubble-wrap"><div className="event-meta"><b>运行错误</b><span>{time(event.tsMs)}</span></div><div className="bubble error-bubble">{event.text}</div></div></div>;
+  }
+  if (event.kind === "agent.tool") {
+    return <div className="event tool"><span className="tool-icon"><Icon name="terminal" /></span><div className="bubble-wrap"><div className="event-meta"><b>{agentName}</b><span>工具 · {time(event.tsMs)}</span></div><div className="bubble tool-bubble">{event.text}</div></div></div>;
+  }
+  return <div className="event assistant">{event.role === "assistant" ? <MemberAvatar member={member} size={28} /> : <span className="avatar system">K</span>}<div className="bubble-wrap"><div className="event-meta"><b>{event.role === "assistant" ? agentName : "KittyBro"}</b>{event.role === "assistant" && member?.roleTitle && <span className="msg-role">{member.roleTitle}</span>}<span>{time(event.tsMs)}</span></div><div className="bubble assistant-bubble">{event.text}</div></div></div>;
+}
+
+function AgentsView({ agents, onBack, onInvite }: { agents: AgentProfile[]; onBack: () => void; onInvite: () => void }) {
+  return <main className="agents-view">
+    <div className="view-head"><div><div className="section-kicker">AGENT RUNTIME</div><h1>Worker 接入面</h1><p>KittyBro 拥有外层 ADE；推理与工具循环由这些 Agent 提供。你可以安装适配器，也可以把接入指令粘贴进正在使用的 Agent 对话，让它自己连进来。</p></div><div className="view-actions"><button className="primary-btn" onClick={onInvite}><Icon name="plus" />接入已有 Agent</button><button className="ghost-btn" onClick={onBack}>返回工作台</button></div></div>
+    <div className="agent-cards">{agents.map((a) => <article key={a.id} className={`agent-card ${a.available ? "available" : "unavailable"}`}>
+      <div className="agent-card-head"><span className={`agent-symbol ${a.id === "demo" ? "demo" : a.id.startsWith("claude") ? "claude" : a.kind === "remote-copy" ? "remote" : "other"}`}>{a.id === "demo" ? "KP" : a.id.startsWith("claude") ? "C" : a.kind === "remote-copy" ? "↗" : "A"}</span><div><h3>{a.name}</h3><Pill tone={a.available ? "green" : "muted"}>{a.available ? a.kind === "remote-copy" ? "外部已接入" : "本机可用" : a.path ? "已探测 · 待接入" : "未找到"}</Pill></div></div>
+      <p>{a.description}</p><dl><div><dt>适配器</dt><dd>{a.kind}</dd></div><div><dt>边界</dt><dd>{a.safety}</dd></div><div><dt>路径</dt><dd className="mono">{a.path || (a.kind === "remote-copy" ? "由用户现有 Agent 对话持有" : "内置进程内 worker")}</dd></div></dl>
+    </article>)}</div>
+    <div className="contract-note"><Icon name="arrow" /><div><b>复制指令式接入</b><p>KittyBro 生成 10 分钟有效的一次性接入码。你把指令粘贴到 DSH 或其他有 Shell 能力的 Agent 对话，Agent 执行 <span className="mono">kittybro-agent connect</span> 后即出现在这里。任务通过本机文件邮箱投递，Agent 用 <span className="mono">inbox / reply / done</span> 回传；不开放网络端口。该类 Agent 由外部自管，KittyBro 尚未强制它的工具权限。</p></div></div>
+    <div className="contract-note"><Icon name="shield" /><div><b>Rust Supervisor 约束</b><p>用户消息先持久化；worker 由 Rust 托管并异步读取输出；事件以 28ms/128 条批量送往 WebView；取消通过 watch 信号；完整日志独立于 UI 存在于磁盘。</p></div></div>
+  </main>;
+}
+
+async function copyText(text: string) {
+  try { await navigator.clipboard.writeText(text); return true; }
+  catch {
+    const el = document.createElement("textarea"); el.value = text; el.style.position = "fixed"; el.style.opacity = "0";
+    document.body.appendChild(el); el.select(); const ok = document.execCommand("copy"); el.remove(); return ok;
+  }
+}
+
+function InviteModal({ onClose }: { onClose: () => void }) {
+  const [name, setName] = useState("DSH Agent");
+  const [tool, setTool] = useState("dsh");
+  const [invite, setInvite] = useState<PairingInvite | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [error, setError] = useState("");
+  async function generate() {
+    setBusy(true); setError(""); setCopied(false);
+    try { setInvite(await api.createPairingInvite(name.trim(), tool.trim())); }
+    catch (e) { setError(String(e)); } finally { setBusy(false); }
+  }
+  async function copy() {
+    if (!invite) return;
+    setCopied(await copyText(invite.prompt));
+    window.setTimeout(() => setCopied(false), 1800);
+  }
+  return <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="modal invite-modal">
+      <div className="modal-head"><div><div className="section-kicker">COPY · PASTE · CONNECT</div><h2>接入已有 Agent</h2></div><button className="icon-btn" onClick={onClose}><Icon name="close" /></button></div>
+      <div className="invite-steps"><div><span>01</span><b>生成一次性指令</b><small>填入 Agent 名称与工具标识。</small></div><div><span>02</span><b>粘贴到 Agent 对话</b><small>在 DSH 等已有对话中发送，让它执行接入命令。</small></div><div><span>03</span><b>自动出现在 Agents</b><small>随后创建任务并选择它。</small></div></div>
+      <div className="form-grid invite-fields"><label>Agent 名称<input value={name} onChange={(e) => setName(e.target.value)} placeholder="例如 DSH Agent" /></label><label>工具标识<input value={tool} onChange={(e) => setTool(e.target.value)} placeholder="dsh / claude-code / my-agent" /></label></div>
+      {!invite && <button className="primary-btn invite-generate" onClick={generate} disabled={busy || !name.trim() || !tool.trim()}>{busy ? "正在生成安全接入码…" : "生成接入指令"}<Icon name="arrow" /></button>}
+      {error && <div className="inline-error">{error}</div>}
+      {invite && <>
+        <div className="invite-meta"><span><i className="live-dot" />等待 {invite.workerName} 接入</span><span className="mono">{invite.code}</span></div>
+        <div className="invite-prompt-head"><span>复制下面整段，发送到你的 Agent 对话</span><button className="ghost-btn small" onClick={copy}>{copied ? "已复制 ✓" : "复制指令"}</button></div>
+        <pre className="invite-prompt">{invite.prompt}</pre>
+        <div className="modal-note"><Icon name="shield" /><span>接入码 10 分钟内有效且只能使用一次。外部 Agent 由你的工具进程运行；只读是当前契约约定，KittyBro 尚未托管其权限。任意本机脚本都能用此码注册，请只粘贴到可信 Agent。</span></div>
+        <div className="modal-actions"><button className="ghost-btn" onClick={() => setInvite(null)}>重新生成</button><button className="primary-btn" onClick={onClose}>完成，返回团队</button></div>
+      </>}
+    </div>
+  </div>;
 }
 
 export default function App() {
-  const [project, setProject] = useState<ProjectProfile | null>(null);
+  const [booting, setBooting] = useState(true);
+  const [view, setView] = useState<View>("workbench");
+  const [agents, setAgents] = useState<AgentProfile[]>([]);
   const [recent, setRecent] = useState<RecentProject[]>([]);
-  const [sessions, setSessions] = useState<SessionSummary[]>([]);
-  const [activeId, setActiveId] = useState('');
-  const [session, setSession] = useState<SessionFull | null>(null);
-  const [agentCfg, setAgentCfg] = useState<AgentConfigPublic | null>(null);
-  const [streaming, setStreaming] = useState<{ runId: number; text: string } | null>(null);
-  const [liveReasoning, setLiveReasoning] = useState<{ runId: number; text: string } | null>(null);
-  const [agentStatus, setAgentStatus] = useState<AgentStatusPayload | null>(null);
-  const [running, setRunning] = useState(false);
-  const [approval, setApproval] = useState<ApprovalRequest | null>(null);
-  const [question, setQuestion] = useState<UserQuestionRequest | null>(null);
-  const [build, setBuild] = useState<{ running: boolean; output: string[]; result: BuildResult | null; startedAt: number | null; kind: string | null }>({ running: false, output: [], result: null, startedAt: null, kind: null });
-  const [serialStatus, setSerialStatus] = useState<SerialStatus>({ open: false, path: '', baud: 115200, buffered: 0, logPath: '' });
-  const [serialLines, setSerialLines] = useState<SerialLine[]>([]);
-  const [probe, setProbe] = useState<ProbeStatus>({ running: false, ready: false, config: null, error: '', hint: '' });
-  const [rtt, setRtt] = useState<RttStatus>({ running: false, mode: '', channels: [], buffered: 0, bytesRx: 0, bytesTx: 0 });
-  const [rttLines, setRttLines] = useState<RttLine[]>([]);
-  const [view, setView] = useState<MainView>('agent');
-  const [paletteOpen, setPaletteOpen] = useState(false);
-  const [paletteMode, setPaletteMode] = useState<'commands' | 'shortcuts'>('commands');
-  const [confirmClear, setConfirmClear] = useState(false);
-  const [importDialog, setImportDialog] = useState<{ dir: string; defaultName: string; name: string } | null>(null);
-  const [cloneDialog, setCloneDialog] = useState<{ url: string; name: string; busy: boolean; err: string } | null>(null);
-  const [gitUi, setGitUi] = useState<any | null>(null);
-  const [branchMenuOpen, setBranchMenuOpen] = useState(false);
-  const [newBranchDialog, setNewBranchDialog] = useState<{ name: string; busy: boolean; err: string } | null>(null);
-  const [account, setAccount] = useState<AccountView | null>(null);
-  const [accountDialogOpen, setAccountDialogOpen] = useState(false);
-  const [githubDialogOpen, setGithubDialogOpen] = useState(false);
-  const [settingsDialogOpen, setSettingsDialogOpen] = useState(false);
-  const [winMaximized, setWinMaximized] = useState(false);
-  const [wallpaper, setWallpaper] = useState<WallpaperSettings | null>(null);
-  const [wallpaperDialogOpen, setWallpaperDialogOpen] = useState(false);
-  const [wpToneInfo, setWpToneInfo] = useState<{ tone: 'light' | 'dark'; avg: number; busy: number } | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    Promise.all([
-      window.api.accountGet().catch(() => ({ ok: false } as any)),
-      window.api.wallpaperGet().catch(() => ({ ok: false } as any)),
-    ]).then(([a, w]) => {
-      if (cancelled) return;
-      if (a && a.ok && a.account) setAccount(a.account);
-      if (w && w.ok && w.wallpaper) setWallpaper(w.wallpaper);
-    });
-    return () => { cancelled = true; };
-  }, []);
-
-  useEffect(() => {
-    const onWp = (e: Event) => {
-      const w = (e as CustomEvent).detail;
-      if (w && typeof w === 'object') setWallpaper(w as WallpaperSettings);
-    };
-    window.addEventListener('ea:wallpaper-updated', onWp);
-    return () => window.removeEventListener('ea:wallpaper-updated', onWp);
-  }, []);
-
-  useEffect(() => {
-    const offRecent = window.api.onRecentChanged?.((r) => { if (Array.isArray(r)) setRecent(r); });
-    const offWin = window.api.onWindowMaximized?.((p) => { if (p && typeof p.maximized === 'boolean') setWinMaximized(p.maximized); });
-    window.api.windowIsMaximized?.().then((r) => { if (r && r.ok) setWinMaximized(!!r.maximized); }).catch(() => {});
-    return () => { try { offRecent?.(); } catch (_e) { /* ignore */ } try { offWin?.(); } catch (_e) { /* ignore */ } };
-  }, []);
-
-  // 壁纸明暗检测：深色壁纸 → 深色玻璃 + 浅色文字；浅色/花哨壁纸 → 提高浅色面板不透明度
-  useEffect(() => {
-    let alive = true;
-    if (!wallpaper?.enabled || !wallpaper.url) { setWpToneInfo(null); return; }
-    detectWallpaperTone(wallpaper).then((info) => { if (alive) setWpToneInfo(info); }).catch(() => {});
-    return () => { alive = false; };
-  }, [wallpaper?.enabled, wallpaper?.url, wallpaper?.kind]);
-  const [modelMenuSeq, setModelMenuSeq] = useState(0);
-  const [toastMsg, setToastMsg] = useState('');
-  const [autoFollow, setAutoFollow] = useState(true);
-  const [lastRunStats, setLastRunStats] = useState<RunStats | null>(null);
-  const [liveUsage, setLiveUsage] = useState<RunStats | null>(null);
-  const [quickHover, setQuickHover] = useState(false);
-  const [footerPanel, setFooterPanel] = useState<'session' | 'tokens' | 'context' | null>(null);
-  useEffect(() => { setFooterPanel(null); }, [activeId]);
-  /* 右侧文件预览面板（WorkBuddy 风格）：点击红绿改动记录 / 工具行预览按钮打开 */
-  const [previewTabs, setPreviewTabs] = useState<{ path: string; name: string }[]>([]);
-  const [previewActive, setPreviewActive] = useState('');
-  const [previewWidth, setPreviewWidth] = useState<number>(() => {
-    try {
-      const v = Number(localStorage.getItem('ea.preview.width'));
-      return Number.isFinite(v) && v >= 320 && v <= 1000 ? v : 540;
-    } catch (_e) { return 540; }
-  });
-  useEffect(() => {
-    const onOpen = (e: Event) => {
-      const path = String((e as CustomEvent).detail?.path || '').replace(/\\/g, '/').replace(/^\.?\//, '').trim();
-      if (!path) return;
-      const name = path.split('/').pop() || path;
-      setPreviewTabs((prev) => (prev.some((t) => t.path === path) ? prev : [...prev, { path, name }]));
-      setPreviewActive(path);
-    };
-    window.addEventListener('ea:preview-file', onOpen);
-    return () => window.removeEventListener('ea:preview-file', onOpen);
-  }, []);
-  useEffect(() => { setPreviewTabs([]); setPreviewActive(''); }, [project?.dir]);
-  const [liveMetrics, setLiveMetrics] = useState<{ runId: number; tokens: number; tokensPerSec: number; elapsedMs: number } | null>(null);
-  const [usageInfo, setUsageInfo] = useState<ModelUsageResult | null>(null);
-  const [usageRefreshSeq, setUsageRefreshSeq] = useState(0);
-
-  const activeIdRef = useRef('');
-  const runningRef = useRef(false);
-  const buildRunningRef = useRef(false);
-  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const chatRef = useRef<HTMLDivElement | null>(null);
-  const deltaBufRef = useRef<{ runId: number; text: string } | null>(null);
-  const deltaRafRef = useRef<number | null>(null);
-  const deltaFlushAtRef = useRef(0);
-  const reasonBufRef = useRef<{ runId: number; text: string } | null>(null);
-  const reasonRafRef = useRef<number | null>(null);
-  const reasonFlushAtRef = useRef(0);
-
-  const toast = useCallback((msg: string) => {
-    setToastMsg(msg);
-    if (toastTimer.current) clearTimeout(toastTimer.current);
-    toastTimer.current = setTimeout(() => setToastMsg(''), 2800);
-  }, []);
-
-  const clearDeltaBuf = useCallback(() => {
-    if (deltaRafRef.current) { clearTimeout(deltaRafRef.current); deltaRafRef.current = null; }
-    deltaBufRef.current = null;
-  }, []);
-  const clearReasonBuf = useCallback(() => {
-    if (reasonRafRef.current) { clearTimeout(reasonRafRef.current); reasonRafRef.current = null; }
-    reasonBufRef.current = null;
-  }, []);
-
-  useEffect(() => { activeIdRef.current = activeId; }, [activeId]);
-  useEffect(() => { runningRef.current = running; }, [running]);
-  useEffect(() => { setLiveMetrics(null); setLiveUsage(null); }, [activeId]);
-
-  /* 模型额度查询（OpenCode Go /zen/go/v1/usage；其它服务不支持时隐藏） */
-  const isOpenCodeModel = !!(agentCfg && /opencode\.ai/i.test(agentCfg.baseUrl || ''));
-  const refreshUsage = useCallback(async () => {
-    try {
-      const r = await window.api.modelsUsage({});
-      setUsageInfo(r);
-    } catch (e) {
-      setUsageInfo({ ok: false, error: e instanceof Error ? e.message : String(e) });
+  const [project, setProject] = useState<ProjectSnapshot | null>(null);
+  const [tasks, setTasks] = useState<Task[]>([]);
+  const [sessions, setSessions] = useState<Session[]>([]);
+  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [events, setEvents] = useState<AgentEvent[]>([]);
+  const [eventsLoading, setEventsLoading] = useState(false);
+  const [pathInput, setPathInput] = useState("");
+  const [opening, setOpening] = useState(false);
+  const [openError, setOpenError] = useState("");
+  const [modal, setModal] = useState(false);
+  const [prompt, setPrompt] = useState("");
+  const [sending, setSending] = useState(false);
+  const [toast, setToast] = useState<Toast | null>(null);
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const [workspaceOpen, setWorkspaceOpen] = useState(false);
+  const [activeCapability, setActiveCapability] = useState<string | null>(null);
+  const [activeProfile, setActiveProfile] = useState<string | null>(null);
+  const [activeDoc, setActiveDoc] = useState<string | null>(null);
+  const [team, setTeam] = useState<TeamData>({ members: [], roles: [], managerMemberId: null });
+  const selectedRef = useRef<string | null>(null);
+  const projectRef = useRef<ProjectSnapshot | null>(null);
+  const transcriptRef = useRef<HTMLDivElement>(null);
+  selectedRef.current = selectedId;
+  projectRef.current = project;
+  const selectedSession = sessions.find((s) => s.id === selectedId) || null;
+  const selectedTask = tasks.find((t) => t.id === selectedTaskId) || null;
+  const taskSessions = selectedTaskId ? sessions.filter((s) => s.taskId === selectedTaskId).sort((a, b) => (a.kind === "group" ? 0 : 1) - (b.kind === "group" ? 0 : 1) || b.createdAt - a.createdAt) : [];
+  const selectedAgent = agents.find((a) => a.id === selectedSession?.agentId) || null;
+  const selectedMember = team.members.find((m) => m.id === selectedSession?.memberId) || team.members.find((m) => m.agentId === selectedSession?.agentId) || null;
+  const defaultAgent = useMemo(() => agents.find((a) => a.available)?.id || "demo", [agents]);
+  const planStatus: Record<string, string> = {};
+  for (const e of events) {
+    if (e.kind === "team.plan" || e.kind === "team.plan.updated") {
+      const d = (e.data || {}) as Partial<ManagerPlan>;
+      if (d.id && d.status) planStatus[d.id] = d.status;
     }
-  }, []);
+  }
+
   useEffect(() => {
-    if (!isOpenCodeModel || !agentCfg?.apiKeySet) { setUsageInfo(null); return; }
-    let cancelled = false;
-    const load = async () => {
-      try {
-        const r = await window.api.modelsUsage({});
-        if (!cancelled) setUsageInfo(r);
-      } catch (_e) { /* ignore */ }
-    };
-    void load();
-    const timer = setInterval(load, 90000);
-    return () => { cancelled = true; clearInterval(timer); };
-  }, [isOpenCodeModel, agentCfg?.apiKeySet, agentCfg?.activeModelId, agentCfg?.baseUrl, usageRefreshSeq]);
-
-  /* ------------------------------ 初始化与事件订阅 ------------------------------ */
-  useEffect(() => {
-    let cancelled = false;
-    const offs: (() => void)[] = [];
-
-    const refreshSessions = async () => {
-      try {
-        const r = await window.api.sessionsList();
-        if (!cancelled) setSessions(r.sessions || []);
-      } catch (_e) { /* ignore */ }
-    };
-
-    /* 流式输出按 ~70ms 合并：避免高频更新整棵消息树导致滚动/鼠标卡顿 */
-    const STREAM_FLUSH_MS = 70;
-    const resetDelta = () => { clearDeltaBuf(); };
-    const flushDelta = () => {
-      deltaRafRef.current = null;
-      deltaFlushAtRef.current = performance.now();
-      const buf = deltaBufRef.current;
-      deltaBufRef.current = null;
-      if (!buf || !buf.text) return;
-      setStreaming((prev) => (prev && prev.runId === buf.runId ? { ...prev, text: prev.text + buf.text } : { runId: buf.runId, text: buf.text }));
-    };
-    /* 推理内容（reasoning_content）同样节流合并 */
-    const resetReason = () => { clearReasonBuf(); };
-    const flushReason = () => {
-      reasonRafRef.current = null;
-      reasonFlushAtRef.current = performance.now();
-      const buf = reasonBufRef.current;
-      reasonBufRef.current = null;
-      if (!buf || !buf.text) return;
-      setLiveReasoning((prev) => (prev && prev.runId === buf.runId ? { ...prev, text: prev.text + buf.text } : { runId: buf.runId, text: buf.text }));
-    };
-    const scheduleDeltaFlush = () => {
-      if (deltaRafRef.current) return;
-      const wait = Math.max(0, STREAM_FLUSH_MS - (performance.now() - deltaFlushAtRef.current));
-      deltaRafRef.current = window.setTimeout(flushDelta, wait);
-    };
-    const scheduleReasonFlush = () => {
-      if (reasonRafRef.current) return;
-      const wait = Math.max(0, STREAM_FLUSH_MS - (performance.now() - reasonFlushAtRef.current));
-      reasonRafRef.current = window.setTimeout(flushReason, wait);
-    };
-
-    offs.push(window.api.onProjectChanged((p) => {
-      setProject(p || null);
-      void window.api.projectRecent().then((r) => { if (!cancelled) setRecent(r || []); });
-      void window.api.sessionsList().then((r) => { if (!cancelled && r && r.sessions) setSessions(r.sessions); });
-    }));
-    offs.push(window.api.onSessionsRefreshed((p) => {
-      if (p && Array.isArray(p.sessions)) setSessions(p.sessions);
-    }));
-    offs.push(window.api.onBuildOutput((p) => {
-      setBuild((prev) => ({ ...prev, output: [...prev.output, p.line].slice(-1500) }));
-    }));
-    offs.push(window.api.onBuildStatus((p) => {
-      buildRunningRef.current = !!p.running;
-      if (p.running) {
-        setBuild((prev) => ({ ...prev, running: true, result: null, startedAt: p.startedAt ?? Date.now(), kind: p.kind || prev.kind }));
-      } else {
-        const r = p.result || null;
-        setBuild((prev) => ({ ...prev, running: false, result: r, kind: r && r.kind ? r.kind : prev.kind }));
-        if (r) {
-          if (r.kind === 'flash') {
-            toast(r.ok ? '烧录命令执行成功（请核对设备实际状态）' : `烧录失败：退出码 ${r.exitCode ?? '—'}`);
-          } else {
-            toast(r.ok ? `构建成功（${r.errors} error / ${r.warnings} warning）` : `构建失败：${r.errors} error`);
-          }
-        }
-      }
-    }));
-    // 主进程按 40ms 批量推送日志行，一次合并进状态
-    offs.push(window.api.onSerialLines((batch) => {
-      if (!batch || !batch.length) return;
-      setSerialLines((prev) => [...prev, ...batch].slice(-1500));
-    }));
-    offs.push(window.api.onSerialStatus((st) => { if (st) setSerialStatus(st); }));
-    offs.push(window.api.onProbeStatus((st) => { if (st) setProbe(st); }));
-    offs.push(window.api.onRttStatus((st) => { if (st) setRtt(st); }));
-    offs.push(window.api.onRttLines((batch) => {
-      if (!batch || !batch.length) return;
-      setRttLines((prev) => [...prev, ...batch].slice(-1500));
-    }));
-    offs.push(window.api.onAgentConfig((cfg) => setAgentCfg(cfg)));
-
-    offs.push(window.api.onSessionMessage((p) => {
-      setSessions((prev) => {
-        const exists = prev.some((s) => s.id === p.sessionId);
-        const next = exists
-          ? prev.map((s) => (s.id === p.sessionId ? { ...s, title: p.title || s.title, updatedAt: p.updatedAt || s.updatedAt } : s))
-          : prev;
-        return [...next].sort((a, b) => b.updatedAt - a.updatedAt);
-      });
-      if (p.sessionId !== activeIdRef.current) return;
-      // 推理块/过程说明/最终回答已落盘：清掉对应的实时流缓冲，避免重复展示
-      if (p.message.role === 'reasoning') { resetReason(); setLiveReasoning(null); }
-      else if (p.message.role === 'assistant') { resetDelta(); setStreaming(null); }
-      setSession((prev) => {
-        if (!prev || prev.id !== p.sessionId) return prev;
-        if (prev.messages.some((m) => m.id === p.message.id)) return prev;
-        return { ...prev, title: p.title || prev.title, messages: [...prev.messages, p.message] };
-      });
-    }));
-
-    offs.push(window.api.onSessionEvent((p) => {
-      if (p.sessionId !== activeIdRef.current) return;
-      setSession((prev) => {
-        if (!prev || prev.id !== p.sessionId) return prev;
-        const idx = prev.events.findIndex((e) => e.id === p.event.id);
-        const events = idx >= 0 ? prev.events.map((e, i) => (i === idx ? p.event : e)) : [...prev.events, p.event];
-        return { ...prev, events: events.slice(-600) };
-      });
-    }));
-
-    offs.push(window.api.onSessionCleared((p) => {
-      setSessions(p.sessions || []);
-      if (p.sessionId === activeIdRef.current) {
-        setSession((prev) => (prev && prev.id === p.sessionId ? { ...prev, messages: [], events: [], title: '新会话', plan: [] } : prev));
-        resetDelta();
-        resetReason();
-        setStreaming(null); setLiveReasoning(null); setLiveMetrics(null); setApproval(null); setQuestion(null); setAgentStatus(null); setRunning(false); runningRef.current = false;
-        setLiveUsage(null); setLastRunStats(null);
-      }
-    }));
-
-    offs.push(window.api.onAgentDelta((p) => {
-      if (p.sessionId !== activeIdRef.current) return;
-      const cur = deltaBufRef.current;
-      if (cur && cur.runId === p.runId) cur.text += p.delta;
-      else deltaBufRef.current = { runId: p.runId, text: p.delta };
-      scheduleDeltaFlush();
-    }));
-
-    offs.push(window.api.onAgentReasoning((p) => {
-      if (p.sessionId !== activeIdRef.current) return;
-      const cur = reasonBufRef.current;
-      if (cur && cur.runId === p.runId) cur.text += p.delta;
-      else reasonBufRef.current = { runId: p.runId, text: p.delta };
-      scheduleReasonFlush();
-    }));
-
-    offs.push(window.api.onAgentProgress((p) => {
-      if (p.sessionId !== activeIdRef.current) return;
-      if ((p as any).liveStats) setLiveUsage((p as any).liveStats as RunStats);
-      setLiveMetrics((prev) => {
-        const same = !!(prev && prev.runId === p.runId);
-        return {
-          runId: p.runId,
-          tokens: p.tokens || (same ? prev!.tokens : 0),
-          tokensPerSec: p.tokensPerSec || (same ? prev!.tokensPerSec : 0),
-          elapsedMs: p.elapsedMs || (same ? prev!.elapsedMs : 0),
-        };
-      });
-    }));
-
-    offs.push(window.api.onAgentStatus((p) => {
-      if (p.sessionId !== activeIdRef.current) return;
-      setAgentStatus(p);
-      if (p.state === 'thinking' || p.state === 'waiting_approval') {
-        runningRef.current = true; setRunning(true);
-      } else if (p.state === 'done') {
-        runningRef.current = false; setRunning(false); resetDelta(); resetReason(); setStreaming(null); setLiveReasoning(null); setApproval(null); setQuestion(null);
-        setLastRunStats(p.stats || null);
-        if ((p as any).sessionStats) {
-          const nextSs = (p as any).sessionStats;
-          setSession((prev) => (prev && prev.id === p.sessionId ? { ...prev, sessionStats: nextSs } : prev));
-        }
-        setLiveUsage(null);
-        setLiveMetrics(null);
-        setUsageRefreshSeq((n) => n + 1);
-        if (p.aborted) toast('已停止生成');
-        void refreshSessions();
-      } else if (p.state === 'error') {
-        runningRef.current = false; setRunning(false); resetDelta(); resetReason(); setStreaming(null); setLiveReasoning(null); setApproval(null); setQuestion(null);
-        setLiveUsage(null);
-        setLiveMetrics(null);
-        toast(p.error || '模型调用失败');
-        void refreshSessions();
-      }
-    }));
-
-    offs.push(window.api.onAgentApproval((req) => {
-      if (req.sessionId === activeIdRef.current) setApproval(req);
-      else void window.api.agentApprovalRespond(req.id, false);
-    }));
-    offs.push(window.api.onAgentApprovalDone((p) => {
-      setApproval((prev) => (prev && prev.id === p.id ? null : prev));
-    }));
-    offs.push(window.api.onAgentQuestion((req) => {
-      if (req.sessionId === activeIdRef.current) setQuestion(req);
-      else void window.api.agentQuestionRespond(req.id, []);
-    }));
-    offs.push(window.api.onAgentQuestionDone((p) => {
-      setQuestion((prev) => (prev && prev.id === p.id ? null : prev));
-    }));
-    offs.push(window.api.onSessionPlan((p) => {
-      if (p.sessionId !== activeIdRef.current) return;
-      setSession((prev) => (prev && prev.id === p.sessionId ? { ...prev, plan: p.plan || [] } : prev));
-    }));
-
+    let disposed = false; let unlisten: (() => void) | undefined;
     (async () => {
+      if (!isDesktop()) { setBooting(false); return; }
       try {
-        const [p, rec, cfg, sess, bs, prb, rttSt] = await Promise.all([
-          window.api.projectCurrent(), window.api.projectRecent(), window.api.agentConfigGet(),
-          window.api.sessionsList(), window.api.buildState(), window.api.probeStatus(), window.api.rttStatus(),
-        ]);
-        if (cancelled) return;
-        setProject(p || null);
-        setRecent(rec || []);
-        setAgentCfg(cfg || null);
-        setSessions(sess.sessions || []);
-        if (prb) setProbe(prb);
-        if (rttSt) setRtt(rttSt);
-        if (bs) {
-          buildRunningRef.current = !!bs.running;
-          setBuild((prev) => ({ ...prev, running: !!bs.running, output: (bs.log || []).slice(-1500), result: bs.lastResult || null, kind: (bs.lastResult && bs.lastResult.kind) || bs.kind || null }));
-        }
-        if (sess.activeId) {
-          const full = await window.api.sessionGet(sess.activeId);
-          if (!cancelled && full) {
-            setSession(full);
-            setActiveId(full.id);
-            activeIdRef.current = full.id;
-            setLastRunStats(((full as any).lastStats && typeof (full as any).lastStats === 'object') ? (full as any).lastStats : null);
+        const boot = await api.bootstrap();
+        if (disposed) return;
+        setAgents(boot.agents); setRecent(boot.recentProjects);
+        api.listTeam().then(setTeam).catch(() => undefined);
+        if (boot.defaultProject) await loadProject(boot.defaultProject);
+        unlisten = await api.onEvents((batch) => {
+          const id = selectedRef.current;
+          setSessions((prev) => prev.map((s) => {
+            let status = s.status;
+            for (const e of batch) if (e.sessionId === s.id) {
+              if (["agent.finished"].includes(e.kind)) status = "completed";
+              else if (e.kind === "agent.cancelled") status = "cancelled";
+              else if (e.kind === "agent.failed") status = "failed";
+              else if (e.kind === "user.message") status = "running";
+            }
+            return status === s.status ? s : { ...s, status };
+          }));
+          const joined = batch.find((e) => e.kind === "gateway.worker.joined");
+          if (joined) {
+            api.listAgents().then(setAgents).catch(() => undefined);
+            api.listTeam().then(setTeam).catch(() => undefined);
+            setToast({ kind: "info", text: joined.text || "外部 Agent 已接入。" });
           }
-        }
-        const sl = await window.api.serialRecent(400);
-        if (!cancelled && sl && Array.isArray(sl.lines)) setSerialLines(sl.lines);
-        const rl = await window.api.rttRecent(600);
-        if (!cancelled && rl && Array.isArray(rl.lines)) setRttLines(rl.lines);
-      } catch (_e) { /* ignore */ }
+          if (batch.some((e) => e.kind === "team.member.updated")) {
+            api.listTeam().then(setTeam).catch(() => undefined);
+            api.listAgents().then(setAgents).catch(() => undefined);
+          }
+          if (batch.some((e) => ["workspace.updated", "workspace.frozen", "task.review.updated", "team.rework", "task.branch.published", "team.reverify"].includes(e.kind)) && projectRef.current) {
+            api.listTasks(projectRef.current.root).then(setTasks).catch(() => undefined);
+          }
+          const dispatched = batch.find((e) => e.kind === "team.dispatch.created");
+          if (dispatched) {
+            setToast({ kind: "info", text: dispatched.text || "总管已派工。" });
+            const active = projectRef.current;
+            if (active) {
+              Promise.all([api.listTasks(active.root), api.listSessions(active.root)]).then(([t, s]) => { setTasks(t); setSessions(s); }).catch(() => undefined);
+            }
+          }
+          if (!id) return;
+          const mine = batch.filter((e) => e.sessionId === id);
+          if (mine.length) setEvents((prev) => {
+            const seen = new Set(prev.map((e) => e.seq));
+            const next = [...prev, ...mine.filter((e) => e.seq !== 0 && !seen.has(e.seq))];
+            return next.length > 1400 ? next.slice(next.length - 1400) : next;
+          });
+        });
+      } catch (e) { setToast({ kind: "error", text: String(e) }); }
+      finally { if (!disposed) setBooting(false); }
     })();
+    return () => { disposed = true; if (unlisten) unlisten(); };
+  }, []);
 
-    return () => {
-      cancelled = true;
-      offs.forEach((off) => { try { off(); } catch (_e) { /* ignore */ } });
-    };
+  useEffect(() => {
+    if (!selectedId) { setEvents([]); return; }
+    let dead = false;
+    setEvents([]); setEventsLoading(true);
+    api.listEvents(selectedId).then((list) => { if (!dead) setEvents(list); }).catch((e) => setToast({ kind: "error", text: String(e) })).finally(() => { if (!dead) setEventsLoading(false); });
+    return () => { dead = true; };
+  }, [selectedId]);
+
+  useEffect(() => {
+    const el = transcriptRef.current;
+    if (el) el.scrollTo({ top: el.scrollHeight, behavior: sending ? "smooth" : "auto" });
+  }, [events.length, eventsLoading]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => setToast(null), 5200);
+    return () => window.clearTimeout(timer);
   }, [toast]);
 
-  /* ------------------------------ 工程动作 ------------------------------ */
-  const openProject = async () => {
-    const r = await window.api.projectPickDialog();
-    if (!r || !r.ok || !r.dir) return;
-    setImportDialog({ dir: r.dir, defaultName: r.defaultName || '', name: '' });
-  };
-  const confirmImport = async () => {
-    if (!importDialog) return;
-    const r = await window.api.projectImport(importDialog.dir, importDialog.name);
-    if (!r.ok) { toast(r.error || '导入工程失败'); return; }
-    setImportDialog(null);
-    setProject(r.project || null);
-    setRecent(await window.api.projectRecent());
-    setView('project');
-    const sl = await window.api.sessionsList();
-    if (sl && sl.sessions) setSessions(sl.sessions);
-    toast(`已导入工程：${r.project?.name || ''}`);
-  };
-  const refreshGitUi = async () => {
+  async function loadProject(snapshot: ProjectSnapshot) {
+    setProject(snapshot); setView("workbench"); setSelectedTaskId(null); setSelectedId(null); setEvents([]); setWorkspaceOpen(false);
+    setRecent(await api.listRecentProjects());
+    const [t, s] = await Promise.all([api.listTasks(snapshot.root), api.listSessions(snapshot.root)]);
+    setTasks(t); setSessions(s);
+    const firstTask = t[0] || null;
+    setSelectedTaskId(firstTask?.id || null);
+    if (firstTask) setSelectedId(s.find((x) => x.taskId === firstTask.id && x.kind === "group")?.id || s.find((x) => x.taskId === firstTask.id)?.id || null);
+  }
+  async function openProject(path: string) {
+    if (!path.trim() || opening) return;
+    setOpening(true); setOpenError("");
     try {
-      const info = await window.api.gitWorkspaceInfo();
-      setGitUi(info && info.repo ? info : null);
-    } catch (_e) { setGitUi(null); }
-  };
-  useEffect(() => {
-    setBranchMenuOpen(false);
-    setGitUi(null);
-    if (project?.dir) void refreshGitUi();
-  }, [project?.dir, project?.updatedAt]);
-  const switchGitBranch = async (branch: string) => {
-    setBranchMenuOpen(false);
-    const r = await window.api.gitSwitchBranch(branch);
-    if (!r || !r.ok) { toast((r && r.error) || '切换分支失败'); return; }
-    if (r.workspace) setGitUi(r.workspace); else await refreshGitUi();
-    toast(`已切换到分支 ${branch}`);
-  };
-  const confirmCreateBranch = async () => {
-    if (!newBranchDialog || newBranchDialog.busy) return;
-    const name = newBranchDialog.name.trim();
-    if (!name) { setNewBranchDialog({ ...newBranchDialog, err: '请输入分支名，如 feat/dot-matrix' }); return; }
-    setNewBranchDialog({ ...newBranchDialog, busy: true, err: '' });
-    const r = await window.api.gitCreateBranch(name);
-    if (!r || !r.ok) { setNewBranchDialog({ ...newBranchDialog, busy: false, err: (r && r.error) || '创建分支失败' }); return; }
-    setNewBranchDialog(null);
-    if (r.workspace) setGitUi(r.workspace); else await refreshGitUi();
-    toast(`已创建并切换到分支 ${name}`);
-  };
-  const toggleWorktree = async (checked: boolean) => {
-    if (!gitUi || !gitUi.repo) return;
-    if (checked) {
-      toast('正在准备 worktree…');
-      const r = await window.api.gitWorktreeEnsure(gitUi.branch);
-      if (!r || !r.ok) { toast((r && r.error) || '创建 worktree 失败'); return; }
-      if (r.project) setProject(r.project);
-      setRecent(await window.api.projectRecent());
-      await refreshGitUi();
-      toast(`已打开独立 worktree：${r.branch}${r.existing ? '（复用已有）' : ''}`);
-    } else {
-      const r = await window.api.gitWorktreeMain();
-      if (!r || !r.ok) { toast((r && r.error) || '切回主工作区失败'); return; }
-      if (r.project) setProject(r.project);
-      setRecent(await window.api.projectRecent());
-      await refreshGitUi();
-      toast('已切回主工作区');
-    }
-  };
-  const openCloneDialog = () => setCloneDialog({ url: '', name: '', busy: false, err: '' });
-  const confirmClone = async () => {
-    if (!cloneDialog || cloneDialog.busy) return;
-    const url = cloneDialog.url.trim();
-    if (!url) { setCloneDialog({ ...cloneDialog, err: '请填写 Git 仓库地址，如 https://github.com/user/repo.git' }); return; }
-    setCloneDialog({ ...cloneDialog, busy: true, err: '' });
+      const snap = await api.openProject(path.trim());
+      if (path !== pathInput) setPathInput(snap.root);
+      await loadProject(snap);
+    } catch (e) { setOpenError(String(e)); } finally { setOpening(false); }
+  }
+  async function createTaskAndSession(data: { title: string }) {
+    if (!project) return;
     try {
-      const r = await window.api.projectClone(url, cloneDialog.name.trim() || undefined);
-      if (!r || !r.ok) {
-        setCloneDialog({ ...cloneDialog, busy: false, err: (r && r.error) || '克隆失败' });
-        return;
-      }
-      setCloneDialog(null);
-      setProject(r.project || null);
-      setRecent(await window.api.projectRecent());
-      setView('project');
-      const sl = await window.api.sessionsList();
-      if (sl && sl.sessions) setSessions(sl.sessions);
-      toast(`已克隆并导入工程：${r.project?.name || r.repo || url}`);
-    } catch (e) {
-      setCloneDialog({ ...cloneDialog, busy: false, err: '克隆失败：' + (e instanceof Error ? e.message : String(e)) });
-    }
-  };
-  const compactSession = async () => {
-    const r = await window.api.sessionCompact(activeIdRef.current);
-    if (!r || !r.ok) { toast((r && r.error) || '压缩上下文失败'); return; }
-    toast(`已压缩上下文为记忆摘要（${r.chars || 0} 字）`);
+      const task = await api.createTask({ projectRoot: project.root, title: data.title });
+      const allSessions = await api.listSessions(project.root);
+      setTasks((prev) => [task, ...prev]);
+      setSessions(allSessions);
+      const group = allSessions.find((s) => s.taskId === task.id && s.kind === "group");
+      setSelectedTaskId(task.id); setSelectedId(group?.id || null); setEvents([]); setModal(false); setPrompt("");
+      setToast({ kind: "info", text: "任务已创建并自动建立任务群聊。在群里对总管说明需求，由总管决定叫哪些岗位。" });
+    } catch (e) { setToast({ kind: "error", text: String(e) }); throw e; }
+  }
+  function openTask(task: Task) {
+    setSelectedTaskId(task.id);
+    const own = sessions.find((s) => s.taskId === task.id && s.kind === "group") || sessions.find((s) => s.taskId === task.id);
+    setSelectedId(own?.id || null); setPrompt("");
+  }
+  async function newInspectionSession() {
+    if (!project) return;
     try {
-      const full = await window.api.sessionGet(activeIdRef.current);
-      if (full) setSession(full);
-    } catch (_e) { /* ignore */ }
-  };
-  const openRecent = async (dir: string) => {
-    const r = await window.api.projectOpen(dir);
-    if (!r.ok) { toast(r.error || '打开工程失败'); return; }
-    setProject(r.project || null);
-    setRecent(await window.api.projectRecent());
-    setView('agent');
-    toast('已切换工程');
-  };
-  const redetectProject = async () => {
-    const r = await window.api.projectRedetect();
-    if (!r.ok) { toast(r.error || '识别失败'); return; }
-    setProject(r.project || null);
-    setRecent(await window.api.projectRecent());
-    toast('已重新识别工程');
-  };
-  const updateProject = async (patch: Record<string, any>, silent = false) => {
-    const r = await window.api.projectUpdate(patch);
-    if (!r.ok) { toast(r.error || '保存失败'); return; }
-    setProject(r.project || null);
-    setRecent(await window.api.projectRecent());
-    if (!silent) toast('工程配置已保存');
-  };
-  const refreshProject = async () => {
-    const p = await window.api.projectRefresh();
-    if (p) setProject(p);
-  };
-  const initProtocol = async (force = false) => {
-    const r = await window.api.projectInitProtocol(force);
-    if (!r.ok) { toast(r.error || '生成失败'); return; }
-    setProject(r.project || null);
-    setRecent(await window.api.projectRecent());
-    toast(`已写入 ${r.written?.length || 0} 个协议模板文件${r.skipped?.length ? `，跳过 ${r.skipped.length} 个已有文件` : ''}`);
-  };
-
-  /* ------------------------------ 会话动作 ------------------------------ */
-  const newSession = async (projectDir?: string) => {
-    if (runningRef.current) { toast('Agent 运行中，请先停止或等待完成'); return; }
-    const r = await window.api.sessionCreate(projectDir);
-    if (!r || !r.ok) { toast('创建会话失败'); return; }
-    setSessions(r.sessions || []);
-    setActiveId(r.activeId); activeIdRef.current = r.activeId;
-    setSession(r.session);
-    setView('agent');
-    clearDeltaBuf(); clearReasonBuf(); setStreaming(null); setLiveReasoning(null); setApproval(null); setAgentStatus(null); setAutoFollow(true);
-    setLastRunStats(null); setLiveUsage(null);
-  };
-  const selectSession = async (id: string) => {
-    if (id === activeIdRef.current) return;
-    if (runningRef.current) { toast('Agent 运行中，请先停止或等待完成再切换会话'); return; }
-    const s = await window.api.sessionGet(id);
-    if (!s) { toast('会话不存在'); return; }
-    setActiveId(s.id); activeIdRef.current = s.id;
-    setSession(s);
-    setView('agent');
-    clearDeltaBuf(); clearReasonBuf(); setStreaming(null); setLiveReasoning(null); setApproval(null); setAgentStatus(null); setAutoFollow(true);
-    setLastRunStats(((s as any).lastStats && typeof (s as any).lastStats === 'object') ? (s as any).lastStats : null);
-    setLiveUsage(null);
-  };
-  const deleteSession = async (id: string) => {
-    if (runningRef.current && id === activeIdRef.current) { toast('Agent 运行中，不能删除当前会话'); return; }
-    const r = await window.api.sessionDelete(id);
-    if (!r || !r.ok) return;
-    setSessions(r.sessions || []);
-    if (id === activeIdRef.current) {
-      const s = await window.api.sessionGet(r.activeId);
-      if (s) { setActiveId(s.id); activeIdRef.current = s.id; setSession(s); setLastRunStats(((s as any).lastStats && typeof (s as any).lastStats === 'object') ? (s as any).lastStats : null); setLiveUsage(null); }
-      clearDeltaBuf(); clearReasonBuf(); setStreaming(null); setLiveReasoning(null); setApproval(null); setAgentStatus(null);
+      const session = await api.createSession({ projectRoot: project.root, agentId: defaultAgent, title: "工程只读巡检" });
+      setSessions((prev) => [session, ...prev]); setSelectedId(session.id); setPrompt("请基于工程卡给出只读巡检结论：工程形态、风险、当前证据缺口和建议的下一步。");
+    } catch (e) { setToast({ kind: "error", text: String(e) }); }
+  }
+  async function send() {
+    if (!selectedId || !prompt.trim() || sending) return;
+    const raw = prompt.trim();
+    const localCommand = raw.match(/^\/(serial|串口|rtt|build|编译|flash|烧录)(?:\s+([\s\S]+))?$/i);
+    if (localCommand) {
+      const cmd = localCommand[1].toLowerCase();
+      const rest = (localCommand[2] || "").trim();
+      const tool = cmd === "串口" ? "serial" : cmd === "编译" ? "build" : cmd === "烧录" ? "flash" : cmd;
+      const params: Record<string, unknown> = {};
+      if (rest && (tool === "build" || tool === "flash")) params.command = rest;
+      if (rest && tool === "serial") params.path = rest;
+      try { await api.openToolPanel(selectedId, tool, params); setPrompt(""); setEvents(await api.listEvents(selectedId)); }
+      catch (e) { setToast({ kind: "error", text: String(e) }); }
+      return;
     }
-    toast('已删除会话');
-  };
-  const clearSession = async () => {
-    const id = activeIdRef.current;
-    if (!id) return;
-    if (runningRef.current) { toast('Agent 运行中，先停止再清空'); return; }
-    await window.api.sessionClear(id);
-    setSession((prev) => (prev ? { ...prev, messages: [], events: [], title: '新会话' } : prev));
-    clearDeltaBuf(); clearReasonBuf(); setStreaming(null); setLiveReasoning(null); setApproval(null); setAgentStatus(null);
-    setLastRunStats(null); setLiveUsage(null);
-    toast('已清空当前会话');
-  };
-  const renameSession = async (id: string, title: string): Promise<boolean> => {
-    const r = await window.api.sessionRename(id, title);
-    if (!r || !r.ok) { toast((r && r.error) || '重命名失败'); return false; }
-    if (r.sessions) setSessions(r.sessions);
-    if (id === activeIdRef.current) setSession((prev) => (prev ? { ...prev, title: r.title || title } : prev));
-    toast('已重命名会话');
-    return true;
-  };
-  const duplicateSession = async (id: string) => {
-    if (runningRef.current) { toast('Agent 运行中，请先停止或等待完成'); return; }
-    const r = await window.api.sessionDuplicate(id);
-    if (!r || !r.ok) { toast((r && r.error) || '复制会话失败'); return; }
-    setSessions(r.sessions || []);
-    if (r.activeId) { setActiveId(r.activeId); activeIdRef.current = r.activeId; }
-    if (r.session) setSession(r.session);
-    setView('agent');
-    clearDeltaBuf(); clearReasonBuf(); setStreaming(null); setLiveReasoning(null); setApproval(null); setAgentStatus(null); setAutoFollow(true); setLastRunStats(null);
-    toast('已复制会话');
-  };
-  const setSessionFlags = async (id: string, flags: { pinned?: boolean; archived?: boolean }) => {
-    const r = await window.api.sessionSetFlags(id, flags);
-    if (!r || !r.ok) { toast((r && r.error) || '操作失败'); return; }
-    if (r.sessions) setSessions(r.sessions);
-    toast(flags.pinned === true ? '已置顶会话' : flags.pinned === false ? '已取消置顶' : flags.archived === true ? '已归档会话' : '已取消归档');
-  };
-
-  /* ------------------------------ 全局快捷键与命令面板 ------------------------------ */
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const mod = e.ctrlKey || e.metaKey;
-      const t = e.target as HTMLElement | null;
-      const typing = !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable);
-      const key = e.key.toLowerCase();
-      if (mod && key === 'k') { e.preventDefault(); setPaletteMode('commands'); setPaletteOpen((v) => !v); return; }
-      if (mod && key === 'n') { e.preventDefault(); void newSession(); return; }
-      if (mod && key === 'b') { e.preventDefault(); window.dispatchEvent(new Event('ea:toggle-sidebar')); return; }
-      if (mod && e.key === '/') {
-        e.preventDefault();
-        setView('agent');
-        setTimeout(() => window.dispatchEvent(new Event('ea:focus-composer')), 60);
-        return;
-      }
-      if (mod && ['1', '2', '3', '4', '5', '6', '7'].includes(e.key)) {
-        e.preventDefault();
-        // 1 对话 / 2 工程 / 3 串口 / 4 构建 / 5 调试 / 6 技能 / 7 插件与技能
-        const map: MainView[] = ['agent', 'project', 'device', 'build', 'scope', 'skills', 'plugins'];
-        setView(map[Number(e.key) - 1]);
-        return;
-      }
-      if (!typing && !mod && e.key === '?') {
-        e.preventDefault();
-        setPaletteMode('shortcuts'); setPaletteOpen(true);
-        return;
-      }
-      if (e.key === 'Escape') { setConfirmClear(false); setPaletteOpen(false); }
-    };
-    const openPalette = () => { setPaletteMode('commands'); setPaletteOpen(true); };
-    const openShortcuts = () => { setPaletteMode('shortcuts'); setPaletteOpen(true); };
-    const requestClear = () => setConfirmClear(true);
-    window.addEventListener('keydown', onKey);
-    window.addEventListener('ea:open-palette', openPalette);
-    window.addEventListener('ea:open-shortcuts', openShortcuts);
-    window.addEventListener('ea:request-clear', requestClear);
-    return () => {
-      window.removeEventListener('keydown', onKey);
-      window.removeEventListener('ea:open-palette', openPalette);
-      window.removeEventListener('ea:open-shortcuts', openShortcuts);
-      window.removeEventListener('ea:request-clear', requestClear);
-    };
-  }, [newSession, clearSession]);
-
-  /* ------------------------------ Agent 动作 ------------------------------ */
-  const sendMessage = async (text: string) => {
-    const t = String(text || '').trim();
-    if (!t) { toast('请先输入内容'); return; }
-    if (!activeIdRef.current) return;
-    if (runningRef.current) { toast('Agent 正在运行中，请先停止'); return; }
-    setAutoFollow(true);
-    clearDeltaBuf();
-    clearReasonBuf();
-    setStreaming(null); setLiveReasoning(null); setLiveMetrics(null); setLiveUsage(null); setLastRunStats(null); setApproval(null); setQuestion(null);
-    setAgentStatus({ sessionId: activeIdRef.current, state: 'thinking' });
-    runningRef.current = true; setRunning(true);
+    if (sending || selectedSession?.status === "running") return;
+    if (selectedSession?.kind === "group" && team.managerMemberId && team.members.find((m) => m.id === team.managerMemberId)?.agentId.startsWith("builtin:")) {
+      setToast({ kind: "error", text: "总管岗位目前是内置模板占位成员。请先到团队把它更换为已接入的真实 Agent。" });
+      return;
+    }
+    setSending(true);
+    const text = prompt.trim(); setPrompt("");
     try {
-      const r = await window.api.agentRun(activeIdRef.current, t);
-      if (!r || !r.ok) {
-        runningRef.current = false; setRunning(false); setStreaming(null);
-        if (r && r.error) {
-          toast(r.error);
-          setAgentStatus({ sessionId: activeIdRef.current, state: 'error', error: r.error });
-        }
-      }
-    } catch (e) {
-      runningRef.current = false; setRunning(false); setStreaming(null);
-      toast('发送失败：' + String(e));
-    }
-  };
-  const stopAgent = async () => {
-    await window.api.agentAbort();
-    toast('已请求停止');
-  };
-  const respondApproval = async (allow: boolean) => {
-    const a = approval;
-    if (!a) return;
-    setApproval(null);
-    await window.api.agentApprovalRespond(a.id, allow);
-    toast(allow ? '已允许执行' : '已拒绝执行');
-  };
-  const respondQuestion = async (answers: UserQuestionAnswer[]) => {
-    const q = question;
-    if (!q) return;
-    setQuestion(null);
-    await window.api.agentQuestionRespond(q.id, answers || []);
-  };
-  const saveAgentConfig = async (patch: Record<string, any>, successMsg?: string) => {
-    const cfg = await window.api.agentConfigSet(patch);
-    setAgentCfg(cfg);
-    toast(successMsg || '模型配置已保存');
-  };
-  const openModelMenu = () => setModelMenuSeq((n) => n + 1);
-  const closePreviewTab = (path: string) => {
-    const next = previewTabs.filter((t) => t.path !== path);
-    setPreviewTabs(next);
-    if (previewActive === path) setPreviewActive(next.length ? next[next.length - 1].path : '');
-  };
-  const closePreviewAll = () => { setPreviewTabs([]); setPreviewActive(''); };
-  const startPreviewResize = (e: React.MouseEvent) => {
-    e.preventDefault();
-    const startX = e.clientX;
-    const startW = previewWidth;
-    let latest = startW;
-    const onMove = (ev: MouseEvent) => {
-      const maxW = Math.max(320, Math.min(1000, window.innerWidth - 420));
-      latest = Math.max(320, Math.min(maxW, Math.round(startW - (ev.clientX - startX))));
-      setPreviewWidth(latest);
+      await api.sendMessage(selectedId, text);
+      setSessions((prev) => prev.map((s) => s.id === selectedId ? { ...s, status: "running" } : s));
+    } catch (e) { setPrompt(text); setToast({ kind: "error", text: String(e) }); } finally { setSending(false); }
+  }
+  async function cancel() {
+    if (!selectedId) return;
+    const ok = await api.cancelSession(selectedId).catch(() => false);
+    setToast({ kind: "info", text: ok ? "取消信号已发送；等待 worker 收尾。" : "当前没有活动 worker。" });
+  }
+  async function activateCapability(cap: string) {
+    if (!project) return;
+    if (!selectedId) { setToast({ kind: "error", text: "请先在左侧打开任意会话，再点击能力打开对话内工具。" }); return; }
+    setActiveCapability(cap); setActiveProfile(""); setActiveDoc(null);
+    const buildCommands: Record<string, string> = {
+      cmake: "cmake --build build",
+      "cmake-presets": "cmake --list-presets",
+      "profile-build-script": "powershell -ExecutionPolicy Bypass -File build.ps1",
+      platformio: "pio run",
+      tests: "ctest --test-dir build --output-on-failure",
     };
-    const onUp = () => {
-      window.removeEventListener('mousemove', onMove);
-      window.removeEventListener('mouseup', onUp);
-      try { localStorage.setItem('ea.preview.width', String(latest)); } catch (_e) { /* ignore */ }
-    };
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', onUp);
-  };
-
-  /* ------------------------------ 构建 / 烧录 / 串口动作 ------------------------------ */
-  const startPipeline = async (mode: 'build' | 'flash' | 'build_flash') => {
-    if (buildRunningRef.current) { toast('正在执行构建或烧录，请等待完成或先停止'); return; }
-    const label = mode === 'flash' ? '烧录' : mode === 'build_flash' ? '编译并烧录' : '编译';
-    buildRunningRef.current = true;
-    setBuild({ running: true, output: [], result: null, startedAt: Date.now(), kind: mode === 'flash' ? 'flash' : 'build' });
-    setView('build');
-    const r = await window.api.pipelineStart(mode);
-    if (!r || !r.ok) {
-      buildRunningRef.current = false;
-      setBuild((prev) => ({ ...prev, running: false }));
-      toast((r && r.error) || `${label}启动失败`);
+    let tool = "info";
+    let params: Record<string, unknown> = {};
+    if (cap in buildCommands) { tool = "build"; params = { command: buildCommands[cap] }; }
+    else if (cap === "firmware-artifacts") { tool = "flash"; params = {}; }
+    else if (cap === "git") { tool = "shell"; params = { command: "git status --short && git log -1 --oneline" }; }
+    else if (cap === "actions") { tool = "shell"; params = { command: "" }; }
+    else {
+      const summaries: Record<string, string> = {
+        "agents-contract": "工程 Agent 契约文档与协作边界，供总管与岗位遵守。",
+        "project-policy": "工程治理策略、导入契约与安全限制；烧录与硬件动作前必须核对。",
+        "task-cards": "从工程 .agents/state/tasks 导入的任务卡与验收线索。",
+        skills: "工程内可用的 Agent Skills（.agents/skills 等）。",
+        "embedded-ai-governance": "工程 .embedded_ai 治理契约与领域约束。",
+        "cmake-presets": "CMakePresets.json 中的构建 Profile。",
+        "profile-build-script": "build.ps1 提取出的 Profile 与构建入口。",
+      };
+      params = { capability: cap, title: CAP_LABELS[cap] || cap, summary: summaries[cap] || "工程扫描识别到的能力。", branch: project.branch || "", head: project.head || "", docs: project.docs, warnings: project.warnings, tasks: project.importedTasks, profiles: project.profiles, skillCount: project.skillCount };
     }
-  };
-  const buildStart = async () => { await startPipeline('build'); };
-  const flashStart = async () => { await startPipeline('flash'); };
-  const buildFlashStart = async () => { await startPipeline('build_flash'); };
-  const runProjectAction = async (dir: string, mode: 'build' | 'flash' | 'build_flash') => {
-    if (buildRunningRef.current) { toast('正在执行构建或烧录，请等待完成或先停止'); return; }
-    if (!project || project.dir !== dir) {
-      if (runningRef.current) { toast('Agent 运行中，请先停止或等待完成'); return; }
-      const r = await window.api.projectOpen(dir);
-      if (!r.ok) { toast(r.error || '切换工程失败'); return; }
-      setProject(r.project || null);
-      setRecent(await window.api.projectRecent());
-      const sl = await window.api.sessionsList();
-      if (sl && sl.sessions) setSessions(sl.sessions);
+    try { await api.openToolPanel(selectedId, tool, params); setEvents(await api.listEvents(selectedId)); setToast({ kind: "info", text: `已在对话中打开：${CAP_LABELS[cap] || cap}` }); }
+    catch (e) { setToast({ kind: "error", text: String(e) }); }
+  }
+  async function activateProfile(profile: { name: string; source: string }) {
+    if (!selectedId) { setToast({ kind: "error", text: "请先在左侧打开任意会话，再点击 Profile 打开编译面板。" }); return; }
+    setActiveProfile(profile.name); setActiveCapability(null); setActiveDoc(null);
+    const command = profile.source === "build.ps1" ? `powershell -ExecutionPolicy Bypass -File build.ps1 ${profile.name} -Current` : `cmake --build --preset ${profile.name}`;
+    try { await api.openToolPanel(selectedId, "build", { command }); setEvents(await api.listEvents(selectedId)); setToast({ kind: "info", text: `已在对话中打开编译面板：${profile.name}` }); }
+    catch (e) { setToast({ kind: "error", text: String(e) }); }
+  }
+  async function activateImportedTask(task: { title?: string; id?: string; scope?: string; status?: string; goal?: string; verification?: string[]; next?: string }) {
+    if (!selectedId || !project) { setToast({ kind: "error", text: "请先打开任意会话。" }); return; }
+    try {
+      await api.openToolPanel(selectedId, "info", { capability: "imported-task", title: task.title || task.id || "导入任务", summary: task.goal || "前版任务卡导入内容（只读）。", docs: task.verification || [], warnings: task.next ? [`下一步：${task.next}`] : [], tasks: [task], profiles: project.profiles, skillCount: project.skillCount, branch: project.branch || "", head: project.head || "" });
+      setEvents(await api.listEvents(selectedId));
+    } catch (e) { setToast({ kind: "error", text: String(e) }); }
+  }
+  async function activateDoc(relativePath: string) {
+    if (!selectedId || !project) { setToast({ kind: "error", text: "请先打开任意会话，再点击权威入口。" }); return; }
+    try {
+      const file = await api.readProjectTextFile(project.root, relativePath);
+      setActiveDoc(relativePath); setActiveCapability(null); setActiveProfile("");
+      await api.openToolPanel(selectedId, "file", { path: relativePath, content: file.content, bytes: file.bytes, truncated: file.truncated });
+      setEvents(await api.listEvents(selectedId));
+      setToast({ kind: "info", text: `已在对话中打开权威入口：${relativePath}` });
+    } catch (e) { setToast({ kind: "error", text: String(e) }); }
+  }
+  async function cancelPlan(planId: string) {
+    if (!project) return;
+    try {
+      const plan = await api.cancelPlan(planId, "用户在方案卡上取消");
+      setToast({ kind: "info", text: `方案《${plan.title}》已取消；后续步骤不再派出，已完成/运行中的步骤如实保留。` });
+    } catch (e) { setToast({ kind: "error", text: String(e) }); }
+    finally {
+      try {
+        const [t, s] = await Promise.all([api.listTasks(project.root), api.listSessions(project.root)]);
+        setTasks(t); setSessions(s);
+        if (selectedRef.current) setEvents(await api.listEvents(selectedRef.current));
+      } catch (e) { setToast({ kind: "error", text: String(e) }); }
     }
-    setView('build');
-    await startPipeline(mode);
-  };
-  const buildStop = async () => {
-    const r = await window.api.buildStop();
-    if (r && !r.ok) toast(r.error || '停止失败'); else toast('已请求停止当前构建/烧录');
-  };
-  const buildClear = () => setBuild((prev) => ({ ...prev, output: [] }));
-
-  const serialOpen = async (port: string, baud: number, opts?: { dataBits?: number; stopBits?: number; parity?: string; flow?: string }) => {
-    const r = await window.api.serialOpen(port, baud, opts);
-    if (!r || !r.ok) { toast((r && r.error) || '打开串口失败'); return; }
-    toast(`已打开 ${r.path} @ ${r.baud}`);
-  };
-  const serialClose = async () => {
-    await window.api.serialClose();
-    setSerialStatus((prev) => ({ ...prev, open: false, path: '', buffered: 0 }));
-    toast('串口已关闭');
-  };
-  const serialSend = async (text: string, opts?: { eol?: string; hex?: boolean }) => {
-    const r = await window.api.serialWrite(text, opts);
-    if (!r || !r.ok) toast((r && r.error) || '发送失败');
-  };
-  const serialClear = async () => {
-    await window.api.serialClear();
-    setSerialLines([]);
-  };
-
-  /* ------------------------------ 探针 / RTT 动作 ------------------------------ */
-  const probeStart = async (opts?: ProbeStartOpts) => {
-    const r = await window.api.probeStart(opts);
-    if (!r || !r.ok) toast((r && r.error) || '连接探针失败');
-    return r;
-  };
-  const probeStop = async () => {
-    await window.api.probeStop();
-    toast('已断开探针');
-  };
-  const probeControl = async (action: 'halt' | 'resume' | 'reset_run' | 'reset_halt') => {
-    const r = await window.api.debugControl(action);
-    if (!r || !r.ok) toast((r && r.error) || '操作失败');
-    return r;
-  };
-  const rttStart = async (opts?: RttStartOpts) => {
-    const r = await window.api.rttStart(opts);
-    if (!r || !r.ok) toast((r && r.error) || '启动 RTT 失败');
-    return r;
-  };
-  const rttStop = async () => { await window.api.rttStop(); };
-  const rttWrite = async (text: string, eol?: string) => {
-    const r = await window.api.rttWrite(text, eol);
-    if (!r || !r.ok) toast((r && r.error) || 'RTT 发送失败');
-    return r;
-  };
-  const rttClear = async () => {
-    await window.api.rttClear();
-    setRttLines([]);
-  };
-
-  /* ------------------------------ 会话流整理 ------------------------------ */
-  type StreamItem =
-    | { kind: 'msg'; key: string; ts: number; ord: number; msg: ChatMessage }
-    | { kind: 'event'; key: string; ts: number; ord: number; ev: AgentEvent };
-  type SessionBlock =
-    | { kind: 'msg'; key: string; ts: number; ord: number; msg: ChatMessage }
-    | { kind: 'run'; key: string; ts: number; ord: number; entries: RunEntry[]; msg?: ChatMessage };
-
-  const items = useMemo(() => {
-    const arr: StreamItem[] = [];
-    const msgs = (session?.messages || []).filter((m) => m && m.role !== 'memory');
-    const evs = session?.events || [];
-    msgs.forEach((m, i) => arr.push({ kind: 'msg', key: `m${m.id}`, ts: m.ts, ord: i, msg: m }));
-    evs.forEach((e, i) => arr.push({ kind: 'event', key: `e${e.id}`, ts: e.ts, ord: 100000 + i, ev: e }));
-    arr.sort((a, b) => a.ts - b.ts || a.ord - b.ord);
-    return arr.slice(-180);
-  }, [session]);
-
-  /* 把推理块、过程说明、工具调用按回合聚合为运行时间线；最终回答合并进同一助手回合 */
-  const blocks = useMemo(() => {
-    const out: SessionBlock[] = [];
-    let cur: Extract<SessionBlock, { kind: 'run' }> | null = null;
-    const flush = () => { if (cur && cur.entries.length) out.push(cur); cur = null; };
-    for (const it of items) {
-      if (it.kind === 'event') {
-        if (!cur) cur = { kind: 'run', key: `run-${it.key}`, ts: it.ts, ord: it.ord, entries: [] };
-        cur.entries.push({ kind: 'ev', key: it.key, ts: it.ts, ev: it.ev });
-        continue;
-      }
-      const m = it.msg;
-      if (m.role === 'reasoning') {
-        if (!cur) cur = { kind: 'run', key: `run-${it.key}`, ts: it.ts, ord: it.ord, entries: [] };
-        cur.entries.push({ kind: 'reason', key: it.key, ts: it.ts, msg: m });
-        continue;
-      }
-      if (m.role === 'assistant' && m.intermediate) {
-        if (!cur) cur = { kind: 'run', key: `run-${it.key}`, ts: it.ts, ord: it.ord, entries: [] };
-        cur.entries.push({ kind: 'mid', key: it.key, ts: it.ts, msg: m });
-        continue;
-      }
-      if (m.role === 'assistant' && cur) {
-        out.push({ ...cur, msg: m });
-        cur = null;
-        continue;
-      }
-      flush();
-      out.push({ kind: 'msg', key: it.key, ts: it.ts, ord: it.ord, msg: m });
+  }
+  async function reassignStep(planId: string, stepIndex: number, roleId: string) {
+    if (!project) return;
+    try {
+      const plan = await api.reassignPlanStep(planId, stepIndex, roleId);
+      setToast({ kind: "info", text: `方案步骤 ${stepIndex + 1} 已改派为 ${team.roles.find((r) => r.id === roleId)?.shortTitle || roleId}（仅尚未派出的步骤）。` });
+      if (selectedRef.current) setEvents(await api.listEvents(selectedRef.current));
+      setTasks(await api.listTasks(project.root));
+      return plan;
+    } catch (e) { setToast({ kind: "error", text: String(e) }); }
+  }
+  async function decidePlan(planId: string, approve: boolean) {
+    if (!project) return;
+    try {
+      const plan = await api.decidePlan(planId, approve);
+      setToast({ kind: plan.status === "failed" ? "error" : "info", text: approve ? (plan.status === "approved" ? `方案《${plan.title}》已批准，${plan.steps.length} 个岗位会话已派出。` : `方案派工失败：${plan.error || "未知错误"}`) : `方案《${plan.title}》已拒绝，没有派工。` });
+    } catch (e) { setToast({ kind: "error", text: String(e) }); }
+    finally {
+      try {
+        const [t, s] = await Promise.all([api.listTasks(project.root), api.listSessions(project.root)]);
+        setTasks(t); setSessions(s);
+        if (selectedRef.current) setEvents(await api.listEvents(selectedRef.current));
+      } catch (e) { setToast({ kind: "error", text: String(e) }); }
     }
-    flush();
-    return out.slice(-90);
-  }, [items]);
+  }
+  async function refreshTeam() {
+    try { setTeam(await api.listTeam()); } catch (e) { setToast({ kind: "error", text: String(e) }); }
+  }
+  async function refreshAgents() {
+    try { setAgents(await api.listAgents()); } catch (e) { setToast({ kind: "error", text: String(e) }); }
+  }
+  async function openManagerChat(member: TeamMember) {
+    if (!project) { setToast({ kind: "error", text: "请先打开一个工程，再与总管对话。" }); return; }
+    if (member.agentId.startsWith("builtin:")) { setToast({ kind: "error", text: "总管当前是内置模板占位成员，请先在团队把总管岗位更换为已接入的真实 Agent。" }); return; }
+    const task = selectedTask || tasks[0];
+    if (!task) { setToast({ kind: "error", text: "请先新建一个任务主题，再与总管对接。" }); return; }
+    try {
+      const session = sessions.find((s) => s.taskId === task.id && s.kind === "group");
+      if (!session) { setToast({ kind: "error", text: "这个任务还没有群聊会话，请重新打开工程或重新创建任务主题。" }); return; }
+      setSelectedTaskId(task.id); setSelectedId(session.id); setView("workbench"); setPrompt("");
+      setToast({ kind: "info", text: `已进入「${task.title}」的任务群聊。你在群里发的话只由总管接收；总管派出的岗位成员会在各自专属会话工作，并在群里汇报进度。` });
+    } catch (e) { setToast({ kind: "error", text: String(e) }); }
+  }
 
-  const lastBlock = blocks.length ? blocks[blocks.length - 1] : null;
-  const liveAttachKey = running && lastBlock && lastBlock.kind === 'run' && !lastBlock.msg ? lastBlock.key : null;
-  const showLiveStandalone = running && !liveAttachKey && (!lastBlock || lastBlock.kind !== 'run');
-  const waitingApproval = agentStatus?.state === 'waiting_approval';
-  const visibleMsgCount = (session?.messages || []).filter((m) => m && m.role !== 'reasoning' && m.role !== 'memory' && !m.intermediate).length;
-  const hasAny = visibleMsgCount > 0 || (session?.events.length || 0) > 0;
+  if (booting) return <div className="boot"><div className="boot-mark"><Mark /></div><span>KITTYBRO</span><small>正在唤醒工程内核…</small></div>;
+  if (!isDesktop() || (!project && view === "workbench")) return <Welcome recent={recent} onOpen={openProject} busy={opening} path={pathInput} setPath={setPathInput} error={openError} />;
+  if (view === "team") return <div className="shell"><Rail view={view} setView={setView} /><TeamView team={team} onRefresh={refreshTeam} onInvite={() => setInviteOpen(true)} onOpenManagerChat={openManagerChat} onBack={() => setView("workbench")} hasProject={!!project} refreshAgents={refreshAgents} />{inviteOpen && <InviteModal onClose={() => { setInviteOpen(false); refreshAgents(); refreshTeam(); }} />}{toast && <div className={`toast ${toast.kind}`}>{toast.text}</div>}</div>;
+  if (!project) return null;
 
-  const lastStreamItem = items.length ? items[items.length - 1] : null;
-  const streamSig = `${items.length}|${lastStreamItem ? lastStreamItem.key : ''}|${lastStreamItem && lastStreamItem.kind === 'event' ? lastStreamItem.ev.status : ''}|${lastStreamItem && lastStreamItem.kind === 'msg' ? (lastStreamItem.msg.text || '').length : 0}`
-    + `|s${streaming?.text.length || 0}|r${liveReasoning?.text.length || 0}|run${running ? 1 : 0}|a${approval?.id || ''}`;
-
-  // 底部状态栏：模型生成速度（运行中实时估算 / 结束后上轮平均）
-  const displayTps: number | null = running
-    ? (liveMetrics && liveMetrics.tokensPerSec > 0 ? liveMetrics.tokensPerSec : null)
-    : (lastRunStats?.tokensPerSec && lastRunStats.tokensPerSec > 0 ? lastRunStats.tokensPerSec : null);
-  const tpsTitle = running
-    ? (liveMetrics ? `实时生成速度（估算中）· 已输出约 ${liveMetrics.tokens} tokens` : '等待模型输出…')
-    : (lastRunStats?.tokensPerSec
-      ? `上轮生成速度 ${lastRunStats.tokensPerSec} tok/s · 输出 ${lastRunStats.outputTokens || (lastRunStats.usage && lastRunStats.usage.completion_tokens) || 0} tokens${lastRunStats.modelMs ? ` · 模型耗时 ${(lastRunStats.modelMs / 1000).toFixed(1)}s` : ''}`
-      : '');
-  const usageWindows = usageInfo && usageInfo.ok && usageInfo.windows ? usageInfo.windows : null;
-  const usageTitle = usageWindows
-    ? (['rolling', 'weekly', 'monthly'] as const).map((k) => {
-      const w = usageWindows[k];
-      if (!w) return '';
-      const left = usageLeft(w);
-      const reset = fmtResetTime(w.resetsAt);
-      const winName = k === 'rolling' ? '5 小时窗口' : k === 'weekly' ? '本周窗口' : '本月窗口';
-      return `${winName}：已用 ${w.percentUsed}%，剩余 ${left === null ? '—' : Math.round(left) + '%'}${reset ? `，重置于 ${reset}` : ''}`;
-    }).filter(Boolean).join('\n') + '\n点击刷新额度（每 90 秒自动更新）'
-    : (usageInfo && !usageInfo.ok ? (usageInfo.error || '暂无法查询额度') : '');
-  useEffect(() => {
-    if (!autoFollow) return;
-    const raf = requestAnimationFrame(() => {
-      const el = chatRef.current;
-      if (el) el.scrollTop = el.scrollHeight;
-    });
-    return () => cancelAnimationFrame(raf);
-  }, [streamSig, autoFollow]);
-
-  const previewRev = useMemo(() => {
-    const evs = session?.events || [];
-    let n = 0; let lastId = '';
-    for (const e of evs) {
-      if (e && (e.tool === 'edit_file' || e.tool === 'write_file' || e.tool === 'restore_backup') && e.status === 'done') {
-        n++; lastId = String(e.id || '');
-      }
-    }
-    return `${session?.id || ''}|${n}|${lastId}|${project?.dir || ''}|${running ? 'r' : 's'}`;
-  }, [session?.events, session?.id, project?.dir, running]);
-
-  const wpEnabled = !!wallpaper?.enabled;
-  const autoContrast = wpEnabled && wallpaper?.autoContrast !== false;
-  const darkGlass = autoContrast && wpToneInfo?.tone === 'dark';
-  const wpBusy = (wpToneInfo?.busy || 0) > 0.16;
-  const effSurface = !wpEnabled ? 0.62
-    : autoContrast
-      ? (darkGlass ? Math.max(wallpaper!.surface, wpBusy ? 0.62 : 0.54) : Math.max(wallpaper!.surface, wpBusy ? 0.70 : 0.60))
-      : wallpaper!.surface;
-  const softSurface = Math.max(0.36, effSurface - 0.14);
-  const greeting = (() => { const h = new Date().getHours(); return h < 6 ? '夜深了' : h < 12 ? '上午好' : h < 18 ? '下午好' : '晚上好'; })();
-  /* 底部统计改为“整个会话”累计：sessionStats（已完成轮次）+ 当前运行中的实时统计 */
-  const ss = session?.sessionStats || null;
-  const liveRun = running ? liveUsage : null;
-  const aggEstimated = !!(ss?.usageEstimated || liveRun?.usageEstimated);
-  const footerPromptTok = Number(ss?.prompt_tokens || 0) + Number(liveRun?.usage?.prompt_tokens || 0);
-  const footerCacheHitTok = Number(ss?.prompt_cache_hit_tokens || 0) + Number(liveRun?.usage?.prompt_cache_hit_tokens || 0);
-  const footerCompletionTok = Number(ss?.completion_tokens || 0) + Number(liveRun?.usage?.completion_tokens || 0);
-  const footerTotalTokens = Number(ss?.total_tokens || 0) + Number(liveRun?.usage?.total_tokens || 0)
-    || (footerPromptTok + footerCompletionTok);
-  const hasFooterUsage = footerTotalTokens > 0 || footerPromptTok > 0 || footerCompletionTok > 0;
-  const footerUncachedTok = Math.max(0, footerPromptTok - footerCacheHitTok);
-  const footerCachePct = footerPromptTok > 0 ? Math.round((footerCacheHitTok / footerPromptTok) * 100) : null;
-  const fmtTok = (n: number) => n >= 1e9 ? `${(n / 1e9).toFixed(1)}B` : n >= 10e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e6 ? `${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}K` : String(n);
-  const roundedCount = (session?.messages || []).filter((m) => m.role === 'user').length;
-  const traceEvents = session?.events || [];
-  const maxMsgStep = (session?.messages || []).reduce((mx, m) => Math.max(mx, Number((m as any).step) || 0), 0);
-  // 整个会话总步数：按每个用户回合内最大的 step 累加（覆盖旧版本未写入 sessionStats 的轮次）
-  const sessionStepsFromMessages = (() => {
-    const msgs = session?.messages || [];
-    let total = 0; let curMax = 0; let hasTurn = false;
-    for (const m of msgs) {
-      if (!m) continue;
-      if (m.role === 'user') { if (hasTurn) total += curMax; curMax = 0; hasTurn = true; }
-      else if (m.role === 'reasoning' || (m.role === 'assistant' && m.intermediate)) {
-        const st = Number((m as any).step) || 0;
-        if (st > curMax) curMax = st;
-      }
-    }
-    if (hasTurn) total += curMax;
-    return total;
-  })();
-  const aggSteps = (Number(ss?.steps) || 0) + (Number(liveRun?.steps) || 0);
-  const totalSteps = Math.max(aggSteps, sessionStepsFromMessages) || maxMsgStep || traceEvents.length;
-  const aggModelMs = (Number(ss?.modelMs) || 0) + (Number(liveRun?.modelMs) || 0);
-  const aggOutputTokens = (Number(ss?.outputTokens) || 0) + (Number(liveRun?.outputTokens) || 0);
-  const footerTps = displayTps;
-  const ctxEstTokens = Math.ceil((session?.messages || []).reduce((n, m) => n + String(m.text || '').length, 0) / 4) + 1500;
-  // 上下文占用只看最近一次模型请求的 prompt_tokens（不是累计计费用量）
-  const contextTokensFromStats = Number(liveRun?.contextTokens || lastRunStats?.contextTokens || ss?.contextTokens || 0);
-  const contextUsedTokens = contextTokensFromStats > 0 ? contextTokensFromStats : ctxEstTokens;
-  const activeModelProfile = (agentCfg?.models || []).find((m) => m.active) || null;
-  const ctxLimitFromSetting = !!(activeModelProfile?.contextLength && activeModelProfile.contextLength > 0);
-  const ctxLimitInfo = ctxLimitFromSetting
-    ? { limit: Number(activeModelProfile!.contextLength), label: fmtTok(Number(activeModelProfile!.contextLength)) }
-    : contextLimitFor(agentCfg?.model || '');
-  const contextPct = Math.max(0, Math.min(100, Math.round((contextUsedTokens / ctxLimitInfo.limit) * 100)));
-  const ctxSysTokens = Math.min(contextUsedTokens, 2200);
-  const ctxToolTokens = Math.min(Math.max(0, contextUsedTokens - ctxSysTokens), 12000);
-  const ctxMsgTokens = Math.max(0, contextUsedTokens - ctxSysTokens - ctxToolTokens);
-  const permLabel = agentCfg?.permission === 'full' ? '完全访问' : agentCfg?.permission === 'readonly' ? '只读模式' : '标准模式';
-
-  const ctx: EmbedCtx = {
-    view, setView,
-    project, recent, sessions, activeId, session, agentCfg, account, streaming, agentStatus, running, approval,
-    build, serialStatus, serialLines, probe, rtt, rttLines, toast,
-    modelMenuSeq, openModelMenu,
-    openProject, openCloneDialog, openAccountDialog: () => setAccountDialogOpen(true), openGithubDialog: () => setGithubDialogOpen(true), openWallpaperDialog: () => setWallpaperDialogOpen(true), openSettingsDialog: () => setSettingsDialogOpen(true), openRecent, redetectProject, updateProject, refreshProject, initProtocol,
-    newSession, selectSession, deleteSession, clearSession, renameSession, duplicateSession, setSessionFlags, compactSession,
-    sendMessage, stopAgent, respondApproval, saveAgentConfig,
-    gitUi, switchGitBranch, toggleWorktree, openNewBranchDialog: () => { setBranchMenuOpen(false); setNewBranchDialog({ name: '', busy: false, err: '' }); },
-    buildStart, flashStart, buildFlashStart, runProjectAction, buildStop, buildClear,
-    serialOpen, serialClose, serialSend, serialClear,
-    probeStart, probeStop, probeControl, rttStart, rttStop, rttWrite, rttClear,
-  };
-
+  const running = selectedSession?.status === "running";
+  const groupManager = team.members.find((m) => m.id === team.managerMemberId);
+  const groupManagerReady = !!groupManager && !groupManager.agentId.startsWith("builtin:");
+  const groupSendBlocked = selectedSession?.kind === "group" && !groupManagerReady;
   return (
-    <div
-      className={`h-screen w-screen flex overflow-hidden app-bg relative isolate ${wpEnabled ? 'has-wallpaper' : ''} ${darkGlass ? 'kb-wp-dark' : ''}`}
-      style={{ ['--kb-surface' as any]: effSurface, ['--kb-surface-soft' as any]: softSurface }}
-    >
-      {wallpaper?.enabled && <WallpaperLayer wallpaper={wallpaper} />}
-      <Sidebar ctx={ctx} />
-
-      <main className="relative z-10 flex-1 min-w-0 flex flex-col h-full min-h-0">
-        {/* 顶部信息栏（DSH 风格）：工程 / 模式 / 子智能体 + 对话 / 轨迹 + Git 状态 */}
-        <header
-          className="drag-region relative shrink-0 header-glass"
-          onDoubleClick={(e) => {
-            if ((e.target as HTMLElement).closest('button, input, a, label')) return;
-            void window.api.windowMaximizeToggle().then((r) => { if (r && r.ok) setWinMaximized(!!r.maximized); }).catch(() => {});
-          }}
-        >
-          <div className="h-[44px] flex items-center justify-between pl-4 pr-[146px]">
-            <div className="flex items-center gap-2 min-w-0 pl-1">
-              <h1 className="text-[13.5px] font-semibold tracking-[-0.01em] truncate">{project ? project.name : 'KittyBro'}</h1>
-              <span className={`chip !text-[9.5px] shrink-0 ${agentCfg?.permission === 'full' ? 'bg-[#ff3b30]/10 text-[#d92c22]' : agentCfg?.permission === 'readonly' ? 'bg-[#ff9f0a]/12 text-[#9a5b00]' : 'bg-black/[0.055] text-subink'}`} title="当前权限模式（可在输入框左下切换）">{permLabel}</span>
-              {project && <span className="hidden sm:inline-flex items-center gap-1 text-[10.5px] text-subink/65 shrink-0"><IconGit size={11} className="opacity-60" />4 个子智能体</span>}
-              {project && <span className="hidden lg:inline text-[10px] text-subink/50 truncate shrink-0">{project.kindLabel}{project.mcu ? ` · ${project.mcu}` : ''}</span>}
-            </div>
-            <div className="flex items-center gap-2 no-drag shrink-0">
-              {!project && (
-                <button className="btn-primary !py-1.5 !px-3 !text-[11.5px]" onClick={() => void openProject()}>
-                  <IconFolder size={12} />导入工程
-                </button>
-              )}
-              {(build.running || build.result) && (
-                <button
-                  onClick={() => setView('build')}
-                  className={`inline-flex items-center gap-1.5 text-[10.5px] px-2.5 py-[5px] rounded-full font-medium border transition-all ${
-                    build.running
-                      ? 'bg-accent/[0.07] text-accent border-accent/20'
-                      : build.result
-                        ? (build.result.ok ? 'bg-[#34c759]/10 text-[#1d8f3f] border-[#34c759]/20' : 'bg-[#ff3b30]/[0.07] text-bad border-[#ff3b30]/20')
-                        : 'bg-white/70 text-subink border-black/[0.06] hover:bg-white'
-                  }`}
-                  title="编译 / 烧录状态"
-                >
-                  {build.running ? <span className="spinner" /> : build.result ? (build.result.ok ? <IconCheck size={11} /> : <IconAlert size={11} />) : <IconHammer size={11} />}
-                  {(() => {
-                    const kind = (build.result && build.result.kind) || build.kind;
-                    if (build.running) return kind === 'flash' ? '烧录中' : '编译中';
-                    if (!build.result) return '构建';
-                    const verb = build.result.kind === 'flash' ? '烧录' : '编译';
-                    return build.result.ok ? `${verb}成功` : `${verb}失败`;
-                  })()}
-                </button>
-              )}
-              {serialStatus.open && (
-                <button
-                  onClick={() => setView('device')}
-                  className="inline-flex items-center gap-1.5 text-[10.5px] px-2.5 py-[5px] rounded-full font-medium border transition-all bg-[#34c759]/10 text-[#1d8f3f] border-[#34c759]/20"
-                  title="串口已连接（点击进入串口页）"
-                >
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#34c759] pulse-dot" />
-                  {serialStatus.path} · {serialStatus.baud}
-                </button>
-              )}
-              {/* 悬停浮现：编译 / 烧录快捷按钮（展开时把左侧文字往左挤） */}
-              <div className="group relative flex items-center h-7" onMouseEnter={() => setQuickHover(true)} onMouseLeave={() => setQuickHover(false)}>
-                <div className={`flex items-center gap-1 overflow-hidden transition-all duration-300 ease-out group-hover:max-w-[190px] group-hover:opacity-100 ${quickHover ? 'max-w-[190px] opacity-100' : 'max-w-0 opacity-0'}`}>
-                  <button
-                    type="button"
-                    onClick={() => void buildStart()}
-                    disabled={!project || build.running}
-                    title="编译当前工程"
-                    className="inline-flex items-center gap-1 h-7 px-2 rounded-lg bg-black/[0.055] hover:bg-black/[0.09] text-[10.5px] font-medium text-ink/80 transition-colors shrink-0 disabled:opacity-40 disabled:pointer-events-none"
-                  ><IconHammer size={11} />编译</button>
-                  <button
-                    type="button"
-                    onClick={() => void flashStart()}
-                    disabled={!project || build.running}
-                    title="烧录固件到目标芯片"
-                    className="inline-flex items-center gap-1 h-7 px-2 rounded-lg bg-black/[0.055] hover:bg-black/[0.09] text-[10.5px] font-medium text-ink/80 transition-colors shrink-0 disabled:opacity-40 disabled:pointer-events-none"
-                  ><IconFlash size={11} />烧录</button>
-                </div>
-                <div className="w-[64px] h-full shrink-0 cursor-default" title="悬停显示编译 / 烧录快捷按钮" />
-              </div>
-            </div>
-          </div>
-          {/* 自绘透明玻璃窗口控制按钮（右上角，不再有原生纯白块） */}
-          <div className="no-drag absolute right-0 top-0 z-20 flex items-stretch h-[36px]">
-            <button className="win-btn w-[46px] flex items-center justify-center" title="最小化" onClick={() => void window.api.windowMinimize()}>
-              <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.2"><path d="M1.5 6h9" /></svg>
-            </button>
-            <button className="win-btn w-[46px] flex items-center justify-center" title={winMaximized ? '向下还原' : '最大化'} onClick={() => void window.api.windowMaximizeToggle().then((r) => { if (r && r.ok) setWinMaximized(!!r.maximized); }).catch(() => {})}>
-              {winMaximized ? (
-                <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.1"><rect x="1.6" y="3.4" width="7" height="7" rx="1" /><path d="M3.6 3.2V2.2a1 1 0 0 1 1-1h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H8.6" /></svg>
-              ) : (
-                <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.1"><rect x="2" y="2" width="8" height="8" rx="1" /></svg>
-              )}
-            </button>
-            <button className="win-btn win-close w-[46px] flex items-center justify-center" title="关闭" onClick={() => void window.api.windowClose()}>
-              <IconX size={11} />
-            </button>
-          </div>
-        </header>
-        {view === 'agent' && <div className="chat-corner-fill" aria-hidden />}
-
-        <div className="flex-1 min-h-0 flex">
-          {view === 'plugins' ? (
-            <Suspense fallback={<PageLoading />}><PluginsPage ctx={ctx} /></Suspense>
-          ) : view === 'agent' ? (
-          <section className="chat-surface flex-1 min-w-0 min-h-0 flex flex-col">
-            <div className="relative flex-1 min-h-0 flex flex-col">
-              {/* 消息流（已移除顶部会话头悬浮条：会话标题/状态在侧栏与底部状态栏，清空会话可用 /clear 或命令面板） */}
-              <div
-                ref={chatRef}
-                onScroll={(e) => {
-                  const el = e.currentTarget;
-                  setAutoFollow(el.scrollHeight - el.scrollTop - el.clientHeight < 80);
-                }}
-                className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden scroll-area"
-              >
-                <div className="mx-auto max-w-[820px] w-full min-w-0 px-6 py-6 min-h-full">
-                  {items.length === 0 && !streaming && !running ? (
-                    <div className="min-h-full flex flex-col items-center justify-center py-4 text-center">
-                      <div className="w-full max-w-[780px] flex flex-col items-center">
-                        <div className="flex items-center gap-2 text-[11px] text-subink/70">
-                          <AgentMark size={20} />
-                          <span>KittyBro · 嵌入式 AI 工程师</span>
-                        </div>
-                        <h2 className="mt-2 text-[24px] font-semibold tracking-[-0.03em]">{greeting}，接下来交给我吧</h2>
-                        {(!agentCfg || !agentCfg.ready) && (
-                          <button onClick={() => openModelMenu()}
-                            className="mt-3 inline-flex items-center gap-2 text-[11px] px-3 py-1.5 rounded-full bg-[#ff9f0a]/10 text-[#b06a00] border border-[#ff9f0a]/20 hover:bg-[#ff9f0a]/15 transition-colors">
-                            <IconAlert size={12} />模型尚未配置，点这里选择模型 / 填写 API Key
-                          </button>
-                        )}
-                        <div className="mt-6 w-full text-left">
-                          <Composer ctx={ctx} centered />
-                        </div>
-                        {project ? (
-                          <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
-                            {SUGGESTIONS.slice(0, 4).map((s) => (
-                              <button key={s.title} onClick={() => void sendMessage(s.text)} title={s.desc}
-                                className="inline-flex items-center gap-1.5 h-8 px-3 rounded-full border border-black/[0.07] bg-white/70 hover:bg-white text-[11.5px] text-ink/80 hover:text-ink shadow-pill transition-colors">
-                                <span className="text-subink/70">{s.icon}</span>{s.title}
-                              </button>
-                            ))}
-                          </div>
-                        ) : (
-                          <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
-                            <button className="btn-primary !py-1.5 !px-3.5 !text-[11.5px]" onClick={() => void openProject()}><IconFolder size={13} />导入嵌入式工程</button>
-                            <button className="btn-soft !py-1.5 !px-3.5 !text-[11.5px]" onClick={openCloneDialog}>克隆 Git 仓库</button>
-                          </div>
-                        )}
-                        {project && (
-                          <div className="mt-3 text-[10px] text-subink/55 truncate max-w-full">
-                            {project.name} · {project.kindLabel}{project.mcu ? ` · ${project.mcu}` : ''} · Flash {project.flashKb ? `${project.flashKb} KB` : '—'} / RAM {project.ramKb ? `${project.ramKb} KB` : '—'}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="chat-msg-list">
-                      {blocks.map((b) => {
-                        if (b.kind === 'msg') {
-                          if (b.msg.role === 'user') return <UserMessage key={b.key} msg={b.msg} />;
-                          if (b.msg.role === 'system') {
-                            return (
-                              <div key={b.key} className="flex items-center justify-center gap-3 my-4 event-enter">
-                                <span className="h-px w-8 bg-black/[0.06]" />
-                                <span className="text-[10.5px] text-subink/75 max-w-[70%] text-center break-words [overflow-wrap:anywhere]">{b.msg.text}</span>
-                                <span className="h-px w-8 bg-black/[0.06]" />
-                              </div>
-                            );
-                          }
-                          return <AssistantMessage key={b.key} msg={b.msg} />;
-                        }
-                        const live = running && b.key === liveAttachKey;
-                        return (
-                          <RunBlock
-                            key={b.key}
-                            entries={b.entries}
-                            msg={b.msg}
-                            live={live}
-                            waiting={live && waitingApproval}
-                            liveReasoning={live ? (liveReasoning?.text || '') : ''}
-                            liveText={live ? (streaming?.text || '') : ''}
-                            step={live ? agentStatus?.step : undefined}
-                            note={live ? agentStatus?.note : undefined}
-                          />
-                        );
-                      })}
-                      {showLiveStandalone && (
-                        <RunBlock
-                          key="live-run"
-                          entries={[]}
-                          live
-                          waiting={waitingApproval}
-                          liveReasoning={liveReasoning?.text || ''}
-                          liveText={streaming?.text || ''}
-                          step={agentStatus?.step}
-                          note={agentStatus?.note}
-                        />
-                      )}
-                    </div>
-                  )}
-                </div>
-              </div>
-              {!autoFollow && (
-                <button
-                  onClick={() => { setAutoFollow(true); const el = chatRef.current; if (el) el.scrollTop = el.scrollHeight; }}
-                  className="absolute bottom-3 left-1/2 -translate-x-1/2 z-10 inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-[11px] font-medium bg-ink text-white shadow-float"
-                >
-                  回到最新 ↓
-                </button>
-              )}
-            </div>
-
-            {/* 执行计划面板（update_plan 工具维护） */}
-            {(session?.plan || []).length > 0 && (() => {
-              const steps: PlanStep[] = session?.plan || [];
-              const done = steps.filter((x) => x.status === 'completed').length;
-              const cur = steps.find((x) => x.status === 'in_progress');
-              return (
-                <div className="shrink-0 px-6">
-                  <div className="mx-auto max-w-[820px] mb-2 rounded-[14px] border border-black/[0.07] bg-white px-3.5 py-2.5 shadow-[0_1px_2px_rgba(0,0,0,0.03)] event-enter">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="text-[11.5px] font-semibold">执行计划</span>
-                      <span className="chip bg-black/[0.045] text-subink !text-[9.5px] !px-1.5 !py-[1px]">{done}/{steps.length} 完成</span>
-                      {cur && <span className="text-[10.5px] text-accent font-medium truncate flex-1">当前：{cur.text}</span>}
-                      {done === steps.length && <span className="text-[10.5px] text-[#1d8f3f] font-medium">全部完成</span>}
-                    </div>
-                    <div className="mt-1.5 grid grid-cols-1 sm:grid-cols-2 gap-x-3 gap-y-1 max-h-[132px] overflow-y-auto scroll-area pr-0.5">
-                      {steps.map((st) => (
-                        <div key={st.id} className="flex items-start gap-1.5 text-[11px] leading-snug">
-                          <span className={`mt-[2px] w-3 h-3 rounded-full shrink-0 flex items-center justify-center border ${
-                            st.status === 'completed' ? 'bg-[#34c759] border-[#34c759] text-white'
-                              : st.status === 'in_progress' ? 'border-accent text-accent'
-                              : 'border-black/20 bg-white'
-                          }`}>
-                            {st.status === 'completed' ? <IconCheck size={7} /> : st.status === 'in_progress' ? <span className="w-1.5 h-1.5 rounded-full bg-accent pulse-dot" /> : null}
-                          </span>
-                          <span className={st.status === 'completed' ? 'text-subink/60 line-through' : st.status === 'in_progress' ? 'text-ink font-medium' : 'text-subink/80'}>{st.text}</span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              );
-            })()}
-
-            {/* AI 结构化提问卡片（ask_user 工具） */}
-            {question && question.sessionId === activeId && (
-              <QuestionCard
-                key={question.id}
-                request={question}
-                onSubmit={(ans) => void respondQuestion(ans)}
-                onSkip={() => void respondQuestion([])}
-              />
-            )}
-
-            {/* 审批卡片 */}
-            {approval && (
-              <div className="shrink-0 px-6">
-                <div className="mx-auto max-w-[820px] mb-2 rounded-[16px] border border-[#ff9f0a]/35 bg-gradient-to-br from-[#fffaf0] to-[#fff4e0] px-4 py-3 event-enter shadow-[0_6px_24px_rgba(255,159,10,0.12)]">
-                  <div className="flex items-start gap-3">
-                    <span className="w-8 h-8 rounded-[10px] bg-[#ff9f0a]/15 text-[#b06a00] flex items-center justify-center shrink-0 mt-[1px]">
-                      <IconAlert size={15} />
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        <span className="text-[12.5px] font-semibold text-[#8a5200]">需要你的确认</span>
-                        <span className="chip bg-[#ff9f0a]/15 text-[#a35f00]">高风险操作</span>
-                      </div>
-                      <div className="mt-1 text-[12px] text-ink/85 leading-relaxed">{approval.summary}</div>
-                      <div className="mt-1.5 rounded-lg bg-white/70 border border-[#ff9f0a]/15 px-2 py-1 text-[10px] text-subink font-mono truncate">
-                        {approval.tool} {JSON.stringify(approval.args || {}).slice(0, 200)}
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <button className="btn-soft !py-1.5 !px-3 !text-[11.5px]" onClick={() => void respondApproval(false)}>拒绝</button>
-                      <button className="inline-flex items-center gap-1 rounded-lg bg-[#b06a00] text-white px-3 py-1.5 text-[11.5px] font-medium hover:bg-[#965a00] transition-colors shadow-[0_2px_8px_rgba(176,106,0,0.25)]"
-                        onClick={() => void respondApproval(true)}>
-                        <IconCheck size={11} />允许执行
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {(items.length > 0 || streaming || running) && <Composer ctx={ctx} />}
-          </section>
-          ) : (
-            <Suspense fallback={<PageLoading />}><WorkspacePage ctx={ctx} kind={view} /></Suspense>
-          )}
-          {previewTabs.length > 0 && previewActive && (
-            <PreviewPane
-              tabs={previewTabs}
-              active={previewActive}
-              projectDir={project?.dir}
-              refreshRev={previewRev}
-              width={previewWidth}
-              onSelect={setPreviewActive}
-              onCloseTab={closePreviewTab}
-              onCloseAll={closePreviewAll}
-              onResizeStart={startPreviewResize}
-            />
-          )}
+    <div className="shell">
+      <Rail view={view} setView={setView} />
+      <aside className="sidebar">
+        <div className="side-project">
+          <div className="side-project-icon"><Icon name="folder" /></div>
+          <div><b>{project.name}</b><small>{project.kind}</small></div>
         </div>
+        <div className="side-tools"><Pill tone="green">{project.branch || "无 Git"}</Pill><Pill>profile · {project.profile}</Pill><button className="side-open" onClick={() => { setProject(null); setOpenError(""); }} title="切换工程"><Icon name="folder" /></button></div>
+        <div className="side-section-head"><span>任务</span><span className="count">{tasks.length}</span></div>
+        <div className="task-list">
+          {tasks.length === 0 && <div className="empty-hint">还没有任务主题。<br />先写一个主题，再与总管对接。</div>}
+          {tasks.map((t) => <button key={t.id} className={`task-item ${t.id === selectedTaskId ? "active" : ""}`} onClick={() => openTask(t)}>
+            <span className={`task-status ${t.status}`} /><div><b>{t.title}</b><small>{sessions.filter((s) => s.taskId === t.id).length} 个专属会话</small></div>
+          </button>)}
+        </div>
+        <button className="new-task-btn" onClick={() => setModal(true)}><Icon name="plus" />新建任务主题</button>
+        <div className="side-section-head sessions-head"><span>专属会话</span><span className="count">{taskSessions.length}</span></div>
+        <div className="session-list">
+          {selectedTask && taskSessions.length === 0 && <div className="empty-hint">「{selectedTask.title}」还没有专属会话。<br />与总管对接后，总管派出的具体任务会出现在这里。</div>}
+          {taskSessions.map((s) => <button key={s.id} className={`session-item ${s.id === selectedId ? "active" : ""} ${s.kind === "group" ? "group" : ""}`} onClick={() => setSelectedId(s.id)}>
+            <span className={`session-dot ${s.status}`} /><div><b>{s.kind === "group" ? `任务群聊 · ${selectedTask?.title || ""}` : s.title}</b><small>{s.kind === "group" ? "总管接收你 · 各岗位汇报进度" : `${team.members.find((m) => m.id === s.memberId || m.agentId === s.agentId)?.displayName || agents.find((a) => a.id === s.agentId)?.name || s.agentId}${s.roleTitle ? ` · ${s.roleTitle}` : ""} · 专属工作 / 私聊`}</small></div><span className="session-time">{time(s.createdAt)}</span>
+          </button>)}
+        </div>
+        <button className="inspect-btn" disabled={!selectedTask || !team.managerMemberId} onClick={() => { const manager = team.members.find((m) => m.id === team.managerMemberId); if (manager) void openManagerChat(manager); }}><span><Icon name="dot" />与总管对接</span><Icon name="arrow" /></button>
+        <div className="side-foot"><span><i className="live-dot" /> Local runtime</span><span>v0.2 team</span></div>
+      </aside>
 
-        {/* 底部状态栏（DSH 风格）：居中显示轮/步/TPS · Token/缓存 · 上下文容量，点击弹出详细卡片 */}
-        <footer className="relative shrink-0 h-[34px] px-4 flex items-center justify-center gap-1.5 bg-transparent text-[10.5px] text-subink/75 select-none">
-          {footerPanel && <div className="fixed inset-0 z-40" onClick={() => setFooterPanel(null)} />}
-          {toastMsg && (
-            <span className="absolute left-4 inset-y-0 max-w-[26%] inline-flex items-center gap-1.5 text-ink font-medium truncate event-enter pointer-events-none" title={toastMsg}>
-              <span className="w-3.5 h-3.5 rounded-full bg-[#34c759]/[0.12] text-[#1d8f3f] flex items-center justify-center shrink-0"><IconCheck size={9} /></span>
-              <span className="truncate">{toastMsg}</span>
-            </span>
-          )}
-          <div className="relative z-50 flex items-center gap-1">
-            {/* 会话统计 */}
-            <div className="relative">
-              <button
-                type="button"
-                onClick={() => setFooterPanel(footerPanel === 'session' ? null : 'session')}
-                className={`inline-flex items-center gap-1.5 h-[24px] px-2 rounded-lg transition-colors ${footerPanel === 'session' ? 'bg-black/[0.08] text-ink' : 'hover:bg-black/[0.055] hover:text-ink'}`}
-                title="会话统计（点击查看详情）"
-              >
-                <IconClock size={11} className="opacity-65" />
-                <span className="mono-num">{roundedCount} 轮 {totalSteps} 步 · {footerTps !== null ? Math.round(footerTps) : '—'} tok/s</span>
-              </button>
-              {footerPanel === 'session' && (
-                <div className="absolute bottom-full mb-2 left-0 w-[288px] rounded-[15px] bg-white text-ink p-4 shadow-float border border-black/[0.08] event-enter text-left">
-                  <div className="flex items-center justify-between gap-3 pb-2.5 mb-2 border-b border-black/[0.06]">
-                    <span className="inline-flex items-center gap-1.5 text-[12px] font-semibold"><IconClock size={13} />会话统计</span>
-                    <span className="text-[12px] font-semibold mono-num">{roundedCount} 轮 {totalSteps} 步</span>
-                  </div>
-                  {([
-                    ['工具调用', `${traceEvents.length} 次`],
-                    ['模型用时', fmtDur(aggModelMs)],
-                    ['输出速度 (TPS)', footerTps !== null ? `${Math.round(footerTps)} tok/s` : '—'],
-                    ['输出 tokens', String(aggOutputTokens || footerCompletionTok || 0)],
-                  ] as const).map(([k, v]) => (
-                    <div key={k} className="flex items-center justify-between gap-3 py-[5px] text-[11px]"><span className="text-subink">{k}</span><span className="mono-num text-ink font-medium">{v}</span></div>
-                  ))}
-                </div>
-              )}
-            </div>
-            {/* Token 与缓存 */}
-            <div className="relative">
-              <button
-                type="button"
-                onClick={() => setFooterPanel(footerPanel === 'tokens' ? null : 'tokens')}
-                className={`inline-flex items-center gap-1.5 h-[24px] px-2 rounded-lg transition-colors ${footerPanel === 'tokens' ? 'bg-black/[0.08] text-ink' : 'hover:bg-black/[0.055] hover:text-ink'}`}
-                title="Token 用量（点击查看详情）"
-              >
-                <IconMemory size={11} className="opacity-65" />
-                <span className="mono-num">{hasFooterUsage ? fmtTok(footerTotalTokens) : '—'} tok · 缓存命中 {footerCachePct !== null ? `${footerCachePct}%` : '—'}</span>
-              </button>
-              {footerPanel === 'tokens' && (
-                <div className="absolute bottom-full mb-2 left-1/2 -translate-x-1/2 w-[288px] rounded-[15px] bg-white text-ink p-4 shadow-float border border-black/[0.08] event-enter text-left">
-                  <div className="flex items-center justify-between gap-3 pb-2.5 mb-2 border-b border-black/[0.06]">
-                    <span className="inline-flex items-center gap-1.5 text-[12px] font-semibold"><IconMemory size={13} />Token 用量</span>
-                    <span className="text-[12px] font-semibold mono-num">{hasFooterUsage ? footerTotalTokens.toLocaleString() : '—'} tok</span>
-                  </div>
-                  {([
-                    ['缓存命中', footerCachePct !== null ? `${footerCachePct}%` : '—'],
-                    ['缓存读取', hasFooterUsage ? `${footerCacheHitTok.toLocaleString()} tok` : '—'],
-                    ['未缓存输入', hasFooterUsage ? `${footerUncachedTok.toLocaleString()} tok` : '—'],
-                    ['输出', hasFooterUsage ? `${footerCompletionTok.toLocaleString()} tok` : '—'],
-                  ] as const).map(([k, v]) => (
-                    <div key={k} className="flex items-center justify-between gap-3 py-[5px] text-[11px]"><span className="text-subink">{k}</span><span className="mono-num text-ink font-medium">{v}</span></div>
-                  ))}
-                  <div className="mt-2 pt-2 border-t border-black/[0.06] text-[9.5px] text-subink/60">
-                    {ss?.migratedFromLastRun ? '旧版本未保存历史轮次用量：当前累计含最近一轮及后续轮次' : (aggEstimated ? '会话累计（含估算值：部分请求接口未返回 usage，按字符估算）' : '整个会话累计 Token 用量（全部轮次多步累加）')} · 缓存命中 = 缓存读取 / 累计输入
-                  </div>
-                </div>
-              )}
-            </div>
-            {/* 上下文容量 */}
-            <div className="relative">
-              <button
-                type="button"
-                onClick={() => setFooterPanel(footerPanel === 'context' ? null : 'context')}
-                className={`inline-flex items-center gap-1.5 h-[24px] px-2 rounded-lg transition-colors ${footerPanel === 'context' ? 'bg-black/[0.08] text-ink' : 'hover:bg-black/[0.055] hover:text-ink'}`}
-                title="上下文容量（点击查看详情）"
-              >
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" className="opacity-80"><circle cx="12" cy="12" r="8.5" stroke="currentColor" strokeWidth="2.4" opacity="0.22" /><circle cx="12" cy="12" r="8.5" stroke="#0a84ff" strokeWidth="2.4" strokeLinecap="round" strokeDasharray={`${Math.max(0.01, contextPct / 100) * 53.4} 53.4`} transform="rotate(-90 12 12)" /></svg>
-                <span className="mono-num">{contextPct}%</span>
-              </button>
-              {footerPanel === 'context' && (
-                <div className="absolute bottom-full mb-2 right-0 w-[300px] rounded-[15px] bg-white text-ink p-4 shadow-float border border-black/[0.08] event-enter text-left">
-                  <div className="flex items-center justify-between gap-3 mb-1">
-                    <span className="text-[12px] font-semibold">上下文已用 {contextPct}%</span>
-                    <span className="text-[11px] text-subink mono-num">~{fmtTok(contextUsedTokens)} / {ctxLimitInfo.label}</span>
-                  </div>
-                  <div className="mt-2 h-[6px] rounded-full bg-black/[0.08] overflow-hidden flex">
-                    <div className="bg-black/25 h-full" style={{ width: `${Math.min(100, (ctxSysTokens / ctxLimitInfo.limit) * 100)}%` }} />
-                    <div className="bg-[#a78bfa] h-full" style={{ width: `${Math.min(100, (ctxToolTokens / ctxLimitInfo.limit) * 100)}%` }} />
-                    <div className="bg-[#3b82f6] h-full" style={{ width: `${Math.min(100, (ctxMsgTokens / ctxLimitInfo.limit) * 100)}%` }} />
-                  </div>
-                  <div className="mt-3 space-y-1.5 text-[11px]">
-                    {([
-                      ['bg-black/25', '系统提示词', ctxSysTokens],
-                      ['bg-[#a78bfa]', '工具定义', ctxToolTokens],
-                      ['bg-[#3b82f6]', '对话消息', ctxMsgTokens],
-                    ] as const).map(([c, label, val]) => (
-                      <div key={label} className="flex items-center gap-2">
-                        <span className={`w-2 h-2 rounded-[2px] ${c}`} />
-                        <span className="text-subink flex-1">{label}</span>
-                        <span className="mono-num text-ink font-medium">~{fmtTok(val)}</span>
-                      </div>
-                    ))}
-                  </div>
-                  <div className="mt-2.5 pt-2 border-t border-black/[0.06] text-[9.5px] text-subink/60">{contextTokensFromStats > 0 ? '上下文占用来自最近一次模型请求的 prompt_tokens；' : '尚无请求记录，按会话文本估算；'}{ctxLimitFromSetting ? '容量来自模型设置。' : '容量按当前模型估算。'}</div>
-                </div>
-              )}
-            </div>
+      <main className="stage">
+        <header className="stage-head">
+          <div className="crumbs"><span>{project.name}</span><Icon name="chevron" /><span>{selectedTask ? selectedTask.title : "未选择任务主题"}</span>{selectedSession && <><Icon name="chevron" /><b>{selectedSession.title}</b></>}</div>
+          <div className="head-actions">{selectedTask && <button className={`ghost-btn small ${selectedTask.worktreePath ? "workspace-ready" : ""}`} title="隔离工作区与 Diff 人审" onClick={() => setWorkspaceOpen(true)}><Icon name="terminal" />工作区</button>}<span className={`run-state ${running ? "running" : selectedSession?.status || "idle"}`}><i />{!selectedSession ? "任务主题" : running ? "Agent 工作中" : selectedSession.status === "completed" ? "会话已完成" : selectedSession.status === "cancelled" ? "已取消" : selectedSession.status === "timed_out" ? "预算超时" : selectedSession.status === "failed" ? "执行失败" : "空闲"}</span><button className="ghost-btn small" onClick={() => setModal(true)}><Icon name="plus" />新主题</button></div>
+        </header>
+        {selectedSession ? <>
+          <div className={`session-bar ${selectedSession.kind === "group" ? "group-bar" : ""}`}><MemberAvatar member={selectedMember} size={34} /><div><b>{selectedSession.kind === "group" ? "任务群聊" : selectedMember?.displayName || selectedAgent?.name || selectedSession.agentId}</b><small>{selectedSession.kind === "group" ? "总管理解并派工 · 各岗位成员在群里汇报进度 · 用户消息只由总管接收" : selectedSession.roleTitle ? `${selectedSession.roleTitle} · 员工专属工作记录，可直接私聊` : selectedAgent?.safety || "Agent worker"}</small></div>{running && <button className="stop-btn" onClick={cancel}><Icon name="stop" />停止</button>}</div>
+          <div className="transcript" ref={transcriptRef}>
+            {eventsLoading ? <div className="transcript-empty"><span className="spinner" />正在读取会话日志…</div> : events.length === 0 ? <div className="transcript-empty"><div className="empty-orbit"><Mark /></div><h2>{selectedSession.kind === "group" ? "在任务群聊里对总管说明目标" : "员工专属工作记录"}</h2><p>{selectedSession.kind === "group" ? "你在群里说的话只有总管会接收。总管理解后决定叫哪些岗位，派出任务；成员在各自的专属会话里工作，并把关键进度、阻塞和结果汇报到这里。" : "这里记录该岗位成员在本次派工里的内部工作输出，也是你与该成员的私聊入口。消息直接送达这位成员，不进入群聊。"}</p>{selectedSession.kind === "group" && groupManagerReady && <button className="suggestion" onClick={() => setPrompt("请只读分析这个任务主题。先说明你需要哪些岗位参与、各自做什么，再按需派工；不要无谓拉入无关岗位。")}>填入群聊对接说明<Icon name="arrow" /></button>}</div> : events.map((e) => { const d = (e.data || {}) as { memberId?: string; workerId?: string; memberName?: string; roleTitle?: string; id?: string; status?: string }; const author = (d.memberId ? team.members.find((m) => m.id === d.memberId) : d.workerId ? team.members.find((m) => m.agentId === `remote:${d.workerId}`) : null) || (selectedSession.kind === "group" ? null : selectedMember); return <EventRow key={`${e.sessionId}-${e.seq}-${e.tsMs}`} event={e} agentName={author?.displayName || d.memberName || (selectedSession.kind === "group" ? (e.role === "assistant" ? "任务群聊成员" : "任务群聊") : selectedMember?.displayName || selectedAgent?.name || selectedSession.agentId)} member={author} planStatus={d.id ? planStatus[d.id] : undefined} roleName={(id) => team.roles.find((r) => r.id === id)?.shortTitle || id} onDecidePlan={decidePlan} onCancelPlan={cancelPlan} roles={team.roles} onReassignPlan={(id, idx, roleId) => { void reassignStep(id, idx, roleId); }} />; })}
           </div>
-          <div className="absolute right-4 inset-y-0 flex items-center gap-2.5 shrink-0">
-            {isOpenCodeModel && agentCfg?.apiKeySet && (
-              usageWindows ? (
-                <span
-                  onClick={() => void refreshUsage()}
-                  className="hidden sm:inline-flex items-center gap-1.5 shrink-0 cursor-pointer hover:text-ink transition-colors"
-                  title={usageTitle}
-                >
-                  <span className="text-subink/50">额度</span>
-                  {(['rolling', 'weekly', 'monthly'] as const).map((k) => {
-                    const w = usageWindows[k];
-                    const left = usageLeft(w);
-                    if (left === null) return null;
-                    const tone = left <= 10 ? 'text-[#d93025]' : left <= 25 ? 'text-[#b7791f]' : 'text-subink/75';
-                    return <span key={k} className={`mono-num ${tone}`}>{USAGE_WINDOW_LABEL[k]}剩{Math.round(left)}%</span>;
-                  })}
-                </span>
-              ) : (usageInfo && !usageInfo.ok) ? (
-                <span className="hidden sm:inline shrink-0 text-subink/45" title={usageTitle}>额度 —</span>
-              ) : null
-            )}
-            {running && <span className="text-accent font-medium inline-flex items-center gap-1"><span className="spinner" />运行中</span>}
+          <div className="composer-wrap">
+            <div className={`composer ${running ? "running" : ""}`}>
+              <textarea value={prompt} onChange={(e) => setPrompt(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void send(); } }} rows={3} placeholder={"/serial 串口 · /rtt 实时日志 · /build 编译 · /flash 烧录（直接在对话内打开，不发给模型）"} disabled={false} />
+              <div className="composer-bar"><div className="composer-meta"><Pill tone="green"><i className="live-dot" />{selectedSession.kind === "group" ? "群聊 · 只路由给总管" : selectedAgent?.safety || "只读"}</Pill><span>事件 {events.length} / 最近 1400</span><span>日志已落盘</span></div><button className="send-btn" disabled={running || groupSendBlocked || !prompt.trim() || sending} onClick={() => void send()}><Icon name="send" />{sending ? "发送中" : "发送"}</button></div>
+            </div>
+            <div className="composer-hint"><Icon name="shield" />{selectedSession.kind === "group" ? "群聊是任务协作大厅：用户消息只到总管；岗位成员在各自专属会话工作，并可把进度、阻塞和结果汇报到群里。" : "这是员工专属会话：内部工作记录与私聊都在这里，不向群聊广播；当前阶段只读。"}</div>
           </div>
-        </footer>
+        </> : selectedTask ? <div className="no-session task-topic-empty"><div className="empty-orbit"><Mark /></div><div className="section-kicker">TASK TOPIC · {selectedTask.status === "open" ? "待总管对接" : selectedTask.status}</div><h2>{selectedTask.title}</h2><p>这个任务只是一个主题，还没有专属会话。与总管对接下来说明具体需求，总管会决定叫哪些岗位，并为每个被派工的具体任务创建归属于这个主题的专属会话。</p>{team.managerMemberId ? <button className="primary-btn" onClick={() => { const manager = team.members.find((m) => m.id === team.managerMemberId); if (manager) void openManagerChat(manager); }}><Icon name="send" />与总管对接</button> : <button className="primary-btn" onClick={() => setView("team")}><Icon name="team" />先到团队安排总管</button>}<small className="task-topic-hint">任务本身不预设岗位、Profile 或 Agent。</small></div> : <div className="no-session"><div className="empty-orbit"><Mark /></div><h2>工程已理解，先建立一个任务主题</h2><p>{project.name} 的契约、配置与风险已经形成工程卡。新建任务只需要一个主题，之后由总管理解需求并调度岗位。</p><button className="primary-btn" onClick={() => setModal(true)}><Icon name="plus" />新建任务主题</button></div>}
       </main>
 
-      {importDialog && (
-        <div className="fixed inset-0 z-[60] bg-black/25 backdrop-blur-[2px] flex items-center justify-center" onClick={() => setImportDialog(null)}>
-          <div className="w-[440px] max-w-[92vw] rounded-[18px] bg-white border border-black/[0.08] shadow-float p-5 event-enter" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-start gap-3">
-              <span className="w-9 h-9 rounded-[10px] bg-accent/10 text-accent flex items-center justify-center shrink-0"><IconFolder size={17} /></span>
-              <div className="min-w-0 flex-1">
-                <h3 className="text-[15px] font-semibold">导入工程</h3>
-                <p className="mt-0.5 text-[11.5px] text-subink leading-relaxed">为这个工程取个显示名称；留空则使用文件夹名称。</p>
-              </div>
-            </div>
-            <div className="mt-3 rounded-[10px] bg-black/[0.035] px-2.5 py-2 font-mono text-[10.5px] text-subink break-all">{importDialog.dir}</div>
-            <label className="field-label mt-3.5">工程名称</label>
-            <input
-              autoFocus
-              className="field"
-              value={importDialog.name}
-              placeholder={`留空则使用文件夹名：${importDialog.defaultName}`}
-              onChange={(e) => setImportDialog({ ...importDialog, name: e.target.value })}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') { e.preventDefault(); void confirmImport(); }
-                if (e.key === 'Escape') setImportDialog(null);
-              }}
-            />
-            <div className="mt-1.5 text-[10.5px] text-subink/65">仅影响 KittyBro 里的显示名称，不会修改工程目录与文件。</div>
-            <div className="mt-4 flex items-center justify-end gap-2">
-              <button className="btn-soft !px-3.5 !py-1.5" onClick={() => setImportDialog(null)}>取消</button>
-              <button className="btn-primary !px-3.5 !py-1.5" onClick={() => void confirmImport()}>导入工程</button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {accountDialogOpen && (
-        <AccountModal
-          open={accountDialogOpen}
-          account={account}
-          onChange={(a) => setAccount(a)}
-          onClose={() => setAccountDialogOpen(false)}
-          toast={toast}
-          onOpenGithub={() => { setAccountDialogOpen(false); setGithubDialogOpen(true); }}
-        />
-      )}
-
-      {githubDialogOpen && (
-        <GithubModal
-          open={githubDialogOpen}
-          account={account}
-          project={project}
-          onChange={(a) => setAccount(a)}
-          onClose={() => setGithubDialogOpen(false)}
-          toast={toast}
-        />
-      )}
-
-      {settingsDialogOpen && (
-        <SettingsModal open={settingsDialogOpen} ctx={ctx} onClose={() => setSettingsDialogOpen(false)} />
-      )}
-
-      {wallpaperDialogOpen && (
-        <WallpaperModal
-          open={wallpaperDialogOpen}
-          wallpaper={wallpaper || { enabled: false, configured: false, exists: false, kind: 'image', name: '', path: '', url: '', opacity: 0.6, blur: 0, dim: 0.12, surface: 0.62, fit: 'cover' }}
-          onChange={(w) => setWallpaper(w)}
-          onClose={() => setWallpaperDialogOpen(false)}
-          toast={toast}
-        />
-      )}
-
-      {cloneDialog && (
-        <div className="fixed inset-0 z-[60] bg-black/25 backdrop-blur-[2px] flex items-center justify-center" onClick={() => { if (!cloneDialog.busy) setCloneDialog(null); }}>
-          <div className="w-[480px] max-w-[92vw] rounded-[18px] bg-white border border-black/[0.08] shadow-float p-5 event-enter" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-start gap-3">
-              <span className="w-9 h-9 rounded-[10px] bg-accent/10 text-accent flex items-center justify-center shrink-0"><IconFolder size={17} /></span>
-              <div className="min-w-0 flex-1">
-                <h3 className="text-[15px] font-semibold">克隆 Git / GitHub 仓库</h3>
-                <p className="mt-0.5 text-[11.5px] text-subink leading-relaxed">克隆到「文档/KittyBroProjects」并自动识别嵌入式工程类型、工具链与产物。</p>
-              </div>
-            </div>
-            <label className="field-label mt-3.5">仓库地址</label>
-            <input
-              autoFocus
-              className="field font-mono !text-[11px]"
-              value={cloneDialog.url}
-              placeholder="https://github.com/user/repo.git 或 git@github.com:user/repo.git"
-              onChange={(e) => setCloneDialog({ ...cloneDialog, url: e.target.value, err: '' })}
-              disabled={cloneDialog.busy}
-              onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void confirmClone(); } if (e.key === 'Escape' && !cloneDialog.busy) setCloneDialog(null); }}
-            />
-            <label className="field-label mt-3">本地目录名（可选）</label>
-            <input
-              className="field"
-              value={cloneDialog.name}
-              placeholder="留空则使用仓库名"
-              onChange={(e) => setCloneDialog({ ...cloneDialog, name: e.target.value })}
-              disabled={cloneDialog.busy}
-            />
-            {cloneDialog.err && <div className="mt-2 text-[10.5px] text-bad leading-relaxed break-all">{cloneDialog.err}</div>}
-            <div className="mt-1.5 text-[10.5px] text-subink/65">克隆完成后会自动打开工程并加入最近工程列表；私有仓库需本机已配置 Git 凭据（SSH Key / 凭据管理器）。</div>
-            <div className="mt-4 flex items-center justify-end gap-2">
-              <button className="btn-soft !px-3.5 !py-1.5" disabled={cloneDialog.busy} onClick={() => setCloneDialog(null)}>取消</button>
-              <button className="btn-primary !px-3.5 !py-1.5" disabled={cloneDialog.busy} onClick={() => void confirmClone()}>
-                {cloneDialog.busy ? '克隆中…' : '克隆并导入'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {newBranchDialog && (
-        <div className="fixed inset-0 z-[60] bg-black/25 backdrop-blur-[2px] flex items-center justify-center" onClick={() => { if (!newBranchDialog.busy) setNewBranchDialog(null); }}>
-          <div className="w-[400px] max-w-[92vw] rounded-[18px] bg-white border border-black/[0.08] shadow-float p-5 event-enter" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-start gap-3">
-              <span className="w-9 h-9 rounded-[10px] bg-accent/10 text-accent flex items-center justify-center shrink-0"><IconGit size={17} /></span>
-              <div className="min-w-0 flex-1">
-                <h3 className="text-[15px] font-semibold">新建分支</h3>
-                <p className="mt-0.5 text-[11.5px] text-subink leading-relaxed">从当前分支 <span className="font-mono">{gitUi?.branch}</span> 创建并切换。</p>
-              </div>
-            </div>
-            <label className="field-label mt-3.5">分支名</label>
-            <input
-              autoFocus
-              className="field font-mono !text-[11px]"
-              value={newBranchDialog.name}
-              placeholder="feat/dot-matrix-scroll"
-              onChange={(e) => setNewBranchDialog({ ...newBranchDialog, name: e.target.value, err: '' })}
-              disabled={newBranchDialog.busy}
-              onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void confirmCreateBranch(); } if (e.key === 'Escape' && !newBranchDialog.busy) setNewBranchDialog(null); }}
-            />
-            {newBranchDialog.err && <div className="mt-2 text-[10.5px] text-bad leading-relaxed break-all">{newBranchDialog.err}</div>}
-            <div className="mt-1.5 text-[10.5px] text-subink/65">工作区有未提交改动时会一并带到新分支；建议先确认 git 状态。</div>
-            <div className="mt-4 flex items-center justify-end gap-2">
-              <button className="btn-soft !px-3.5 !py-1.5" disabled={newBranchDialog.busy} onClick={() => setNewBranchDialog(null)}>取消</button>
-              <button className="btn-primary !px-3.5 !py-1.5" disabled={newBranchDialog.busy} onClick={() => void confirmCreateBranch()}>{newBranchDialog.busy ? '创建中…' : '创建并切换'}</button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {paletteOpen && (
-        <Suspense fallback={null}>
-          <CommandPalette
-            open={paletteOpen}
-            mode={paletteMode}
-            onClose={() => setPaletteOpen(false)}
-            ctx={ctx}
-          />
-        </Suspense>
-      )}
-
-      {confirmClear && (
-        <div className="fixed inset-0 z-[100] bg-black/25 backdrop-blur-[2px] flex items-center justify-center" onClick={() => setConfirmClear(false)}>
-          <div className="w-[370px] max-w-[90vw] rounded-[16px] bg-white border border-black/[0.08] shadow-float p-4 event-enter" onClick={(e) => e.stopPropagation()}>
-            <div className="text-[13.5px] font-semibold">清空当前会话</div>
-            <div className="mt-1.5 text-[11.5px] text-subink leading-relaxed">将清除当前会话的全部消息与工具记录，此操作无法恢复。</div>
-            <div className="mt-4 flex items-center justify-end gap-2">
-              <button autoFocus className="btn-soft !py-1.5 !px-3 !text-[11.5px]" onClick={() => setConfirmClear(false)}>取消</button>
-              <button className="btn-danger !py-1.5 !px-3 !text-[11.5px]" onClick={() => { setConfirmClear(false); void clearSession(); }}>清空</button>
-            </div>
-          </div>
-        </div>
-      )}
-
-
+      <aside className="context">
+        <div className="context-head"><div><div className="section-kicker">PROJECT GRAPH</div><h3>工程卡</h3></div><span className="scan-time">{project.scanMs} ms</span></div>
+        <div className="context-hero"><div className="hero-top"><span className="hero-glyph">{project.name.slice(0, 2).toUpperCase()}</span><div><b>{project.name}</b><small>{shortPath(project.root, 34)}</small></div></div><div className="hero-tags"><Pill tone="green"><Icon name="branch" />{project.branch || "no git"}</Pill><span className="mono head">{project.head || "—"}</span></div></div>
+        <Section title="能力地图" count={project.capabilities.length}><div className="cap-grid">{project.capabilities.map((c) => <button type="button" key={c} title="点击在对话内打开对应工具" className={`cap ${["tests", "cmake-presets", "project-policy"].includes(c) ? "strong" : ""} ${activeCapability === c ? "active" : ""}`} onClick={() => void activateCapability(c)}>{CAP_LABELS[c] || c}</button>)}</div></Section>
+        {project.profiles.length > 0 && <Section title="构建 Profile" count={project.profiles.length}><div className="profile-list">{project.profiles.map((p) => <button type="button" key={p.name} title={`点击在对话内打开 ${p.name} 编译面板`} className={p.name === (activeProfile === null ? project.profile : activeProfile) ? "active" : ""} onClick={() => void activateProfile(p)}>{p.name}<small>{p.source}</small></button>)}</div></Section>}
+        {project.warnings.length > 0 && <div className="warnings"><div className="section-kicker">ATTENTION</div>{project.warnings.map((w) => <div key={w} className="warning"><Icon name="shield" /><span>{w}</span></div>)}</div>}
+        <Section title="只读导入 · 任务" count={project.importedTasks.length}>{project.importedTasks.length === 0 ? <div className="panel-empty">未发现已知格式的任务卡</div> : project.importedTasks.slice(0, 4).map((t) => <button type="button" title="点击查看导入任务详情" className="imported-task" key={t.id} onClick={() => void activateImportedTask(t as { title?: string; id?: string; scope?: string; status?: string; goal?: string; verification?: string[]; next?: string })}><div><b>{t.title || t.id}</b><small>{t.id} · {t.scope} · {t.status}</small></div><span className={`legacy-status ${t.status}`}>{t.status}</span></button>)}</Section>
+        {project.importedContracts.length > 0 && <Section title="Change Contracts" count={project.importedContracts.length}>{project.importedContracts.slice(0, 3).map((c) => <div className="contract-card" key={c.id}><div><b>{c.id}</b><Pill tone={c.risk === "high" ? "red" : "amber"}>{c.risk}</Pill></div><p>{c.goal}</p><small>{c.allowedFiles} 个允许文件{c.acceptance ? ` · ${c.acceptance}` : ""}</small></div>)}</Section>}
+        <Section title="权威入口" count={project.docs.length}><div className="docs">{project.docs.slice(0, 7).map((d) => <button type="button" key={d} title="点击在对话中只读预览" className={activeDoc === d ? "active" : ""} onClick={() => void activateDoc(d)}><Icon name="evidence" /><span>{d}</span></button>)}</div></Section>
+        <div className="context-foot"><span>{project.skillCount} 个项目技能</span><span>scanned {time(project.scannedAt)}</span></div>
+      </aside>
+      {modal && <TaskModal onClose={() => setModal(false)} onCreate={createTaskAndSession} />}
+      {workspaceOpen && selectedTask && <WorkspaceModal task={selectedTask} onClose={() => setWorkspaceOpen(false)} onChanged={(updated) => { setTasks((prev) => prev.map((t) => t.id === updated.id ? updated : t)); }} onToast={(text) => setToast({ kind: "info", text })} />}
+      {toast && <div className={`toast ${toast.kind}`}>{toast.text}</div>}
     </div>
   );
+}
+
+function Rail({ view, setView }: { view: View; setView: (v: View) => void }) {
+  return <nav className="rail">
+    <button className="brand-btn" onClick={() => setView("workbench")} title="KittyBro Workbench"><Mark /></button>
+    <div className="rail-nav">
+      <button className={view === "workbench" ? "active" : ""} onClick={() => setView("workbench")}><Icon name="grid" /><span>工作台</span></button>
+      <button className={view === "team" ? "active" : ""} onClick={() => setView("team")}><Icon name="team" /><span>团队</span></button>
+      <button className="locked" title="Evidence workbench · next milestone"><Icon name="evidence" /><span>证据</span><i>next</i></button>
+    </div>
+    <div className="rail-bottom"><button title="Local runtime"><Icon name="settings" /><span>本地</span></button></div>
+  </nav>;
+}
+
+function Section({ title, count, children }: { title: string; count: number; children: ReactNode }) {
+  return <section className="section"><div className="section-head"><h4>{title}</h4><span>{count}</span></div>{children}</section>;
 }

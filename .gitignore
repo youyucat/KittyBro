@@ -1,38 +1,13 @@
-# dependencies
-node_modules/
-
-# build output & installers (prebuilt binaries are attached to GitHub Releases)
-dist/
-release/
-build/tmp/
-
-# native Rust build artifacts
-native/ea-engine/target/
-
-# logs, temporary files, local screenshots/uploads
+/node_modules/
+/dist/
+/release/
+/src-tauri/target/
+/src-tauri/gen/
+/.kittybro-data/
+/.cargo/
 *.log
-*.tmp
-.screenshots/
-.uploads/
-.uploads-tmp/
-
-# local environment / secrets
+.DS_Store
+Thumbs.db
 .env
 .env.*
 !.env.example
-
-# OS / editor
-.DS_Store
-Thumbs.db
-desktop.ini
-.vscode/
-.idea/
-*.swp
-
-# 本机 agent 工具附件（不属于项目源码）
-.trae/
-
-# 固件引擎在本仓库自身目录上跑体检/生成时留下的工程级状态
-.kittybro/
-.dsh-firmware/
-.dsh-stm32/
