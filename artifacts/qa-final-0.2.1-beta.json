@@ -1,0 +1,16 @@
+{
+  "version": "0.2.1-beta",
+  "date": "2026-12-26",
+  "release": { "file": "release/KittyBro.exe", "size": 17807360, "sha256": "4CE041796AA0F0BDEFAE06BD078E13F78923223DE8E743D68476794FA9473D10" },
+  "build": { "npm": "pass", "typescript": "pass", "vite": "pass", "cargoTest": "32 passed, 0 failed", "cargoCheckRelease": "pass" },
+  "runtimeQa": {
+    "data": "temporary copy of dev data",
+    "welcome": { "viewport": [1480, 940], "overflow": false, "consoleErrors": 0, "buttonsWithoutName": 0, "imagesWithoutAlt": 0 },
+    "office": { "viewports": [[1480,940],[1100,820]], "stations": 9, "roster": 6, "overflow": false, "pauseResume": true, "reducedMotionAnimationName": "none", "buttonsWithoutName": 0, "consoleErrors": 0 },
+    "workbench": { "events": 13, "actionButtons": 21, "overflow": false, "copy": true, "quoteAndCancel": true, "mentionInserted": "@阿智 ", "forward": true, "forwardThreadPrefix": "T-1a2b0dea5301", "versionVisible": "v0.2.1-beta", "sidebarToolsOverflow": false, "consoleErrors": 0 },
+    "team": { "viewportWide": [1920,1014], "roleCards": 9, "wideCentered": true, "wideContentMaxWidth": 1280, "overflow": false, "consoleErrors": 0 },
+    "modals": { "invite": { "fieldsOverflow": false, "closeAriaLabel": "关闭招聘弹窗" }, "roleApply": { "buttonsWithoutName": 0, "overflow": false }, "identityEdit": { "buttonsWithoutName": 0, "overflow": false }, "fireConfirm": { "buttonsWithoutName": 0, "overflow": false }, "newRole": { "title": "添加自定义岗位", "buttonsWithoutName": 0, "overflow": false } },
+    "memory": { "threads": 1, "detailOpened": true, "overflow": false, "consoleErrors": 0 },
+    "transfer": { "from": "firmware_bsp", "to": "hardware", "member": "阿智", "success": true, "apiRoleAfter": "hardware", "apiRoleTitleAfter": "硬件", "oldRoleReleased": true, "managerTransferBlocked": true, "managerPill": "总管需先接任", "consoleErrors": 0 }
+  }
+}

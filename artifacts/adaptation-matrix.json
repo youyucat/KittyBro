@@ -1,0 +1,67 @@
+﻿[
+    {
+        "sample":  "RM-JIT-RC (STM32F407/CubeMX/CMake)",
+        "root":  "F:/Project/robomaster/RM-JIT-RC",
+        "ok":  true,
+        "ms":  1272,
+        "projectKind":  "CMake",
+        "mcu":  "STM32F407IGH6",
+        "ioc":  "basic_framework.ioc",
+        "elfs":  3,
+        "scannedFiles":  486,
+        "findings":  41,
+        "error":  null
+    },
+    {
+        "sample":  "Zephyr official example-application",
+        "root":  "E:/Data/kittybro-samples/zephyr-example-application/example-application-main",
+        "ok":  true,
+        "ms":  82,
+        "projectKind":  "CMake",
+        "mcu":  "",
+        "ioc":  "",
+        "elfs":  0,
+        "scannedFiles":  7,
+        "findings":  0,
+        "error":  null
+    },
+    {
+        "sample":  "ESP-IDF official blink",
+        "root":  "E:/Data/kittybro-samples/esp-idf-blink",
+        "ok":  true,
+        "ms":  75,
+        "projectKind":  "ESP-IDF",
+        "mcu":  "ESP32",
+        "ioc":  "",
+        "elfs":  0,
+        "scannedFiles":  1,
+        "findings":  0,
+        "error":  null
+    },
+    {
+        "sample":  "Raspberry Pi Pico SDK blink (official subset)",
+        "root":  "E:/Data/kittybro-samples/pico-blink",
+        "ok":  true,
+        "ms":  68,
+        "projectKind":  "CMake",
+        "mcu":  "RP2040",
+        "ioc":  "",
+        "elfs":  0,
+        "scannedFiles":  1,
+        "findings":  0,
+        "error":  null
+    },
+    {
+        "sample":  "PlatformIO official wiring-blink",
+        "root":  "E:/Data/kittybro-samples/platformio-examples/platformio-examples-develop/wiring-blink",
+        "ok":  true,
+        "ms":  69,
+        "projectKind":  "PlatformIO",
+        "mcu":  "uno",
+        "ioc":  "",
+        "elfs":  0,
+        "scannedFiles":  1,
+        "findings":  0,
+        "error":  null
+    }
+]

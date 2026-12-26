@@ -101,6 +101,28 @@
 
 > **v0.4（2026-12-25 第二十三轮）：串口持续采集落盘 + AI 被动读取。** `EmbeddedRuntime` 注入数据目录 captures 路径；sidecar `serial-open` 实时追加 `serial.log`/`serial.ndjson`/`meta.json`；React 面板卸载不再关闭串口，显式关闭才停止并 flush；重挂自动 reattach。新增只读 `kittybro-agent capture --data DIR [--panel] [--tail]`，AI 可按需读实时日志尾部而无需主动调用串口。测试 15 项通过。RTT 真实后端、探针、烧录专用后端、固件引擎与其余旧工具仍待适配。
 
+> **v0.4（2026-12-25 第二十四轮）：嵌入式能力深度增强（本地未发布）。** 在 17 个 embedded/deep 静态工具基础上接入前版 toolchain/firmware/build 工厂：兼容注册表达到 31 项（25 可用、6 阻塞）。新增 `toolchain_doctor`（43 项工具链矩阵，本机 13 可用）、`probe_list`（真实串口枚举，本机 COM9/COM10，OpenOCD 可用、无探针）、`target_info`/`target_memory`（只读 OpenOCD 连接/内存，无探针返回真实错误）、`firmware_doctor`（RM-JIT-RC 真实 7 项 pass，发现 ELF 1418.7KB）、`ioc_inspect`/`ioc_plan`/`schematic_review`、`build_plan`/`facts_read`。Core 工程 brief 自动加入工具链可用性/缺口、固件体检摘要、构建计划。阻塞写/运行器工具：diagnose_build、register_read、flash_firmware、ioc_apply、ioc_restore、facts_write。新增 `docs/EMBEDDED_CAPABILITY_RESEARCH.md`（前版约 104 个 tools*.cjs 工具清单与优先级）。测试 15 项通过。下一步优先 RTT/探针在线会话、semantic/code_map、仪器与测试计划。
+
+> **v0.4（2026-12-25 第二十五轮）：从数量转向好用（本地未发布）。** 新增 `build-diagnose`：自动读取构建计划或指定 command 运行，解析为精简结构化错误（category/file/line/hint/next、超时终止进程树、默认最多 8 条、输出尾 10 行），覆盖 GCC/Clang/Keil/CMake/ld/ESP-IDF 常见日志。人类 `/build` 失败自动显示结构化诊断（`parse-build-log`，不重复执行）。`legacy-tools-list` 默认精简 schema，`full:true` 才返回完整；Core brief 只保留高频精选工具与阻塞项，降低上下文密度。普通 GCC 工程夹具验证失败/成功路径；Rust 测试 16 项通过。下一步仍优先 RTT/探针在线会话与 semantic/code_map，但以质量和真实环境验证为准，不以工具数量为目标。
+
+> **v0.4（2026-12-25 第二十六轮）：软件性能优化到极致之一（本地未发布）。** 实测旧 brief 串行约 16s（project-context 442ms、tools-list 1.5s、toolchain 4s、firmware 3.6s、build_plan 6.9s）。改为快速首轮（~0.5s）+ 后台预热完整诊断；Core 缓存 TTL 180s、stale-while-revalidate、pending 去重；完整 brief 并发三路探测；`toolchain_doctor` 10 分钟跨进程磁盘缓存，`refresh:true` 强制刷新；`build-diagnose` 增加 firstCause/clusters 根因聚类。不增工具数量；测试 16 项通过。下一步继续软件侧：RTT/探针后端只读会话、semantic 代码地图与诊断准确性。
+
+> **v0.4（2026-12-25 第二十七轮）：软件极限优化二 + 语义代码理解（本地未发布）。** 剖析发现 `store.open` 的 `detectToolchains` 占 1428ms：工具目录改为静态元数据构造，`legacy-tools-list` 1531ms→~110ms；工具链探测 60s 磁盘缓存；Tauri 静态/只读命令走常驻 warm sidecar 且 registry 60s 复用；`EmbeddedRuntime` 每会话独立锁（串口轮询不被静态探测阻塞）。迁入前版 `tools-semantic.cjs`/semindex：新增 `semantic_query`、`impact_analysis`、`active_implementation`，无可执行 clangd/编译库时低置信度正则降级并明示，索引缓存移出工程源码树。兼容层 34 项（28 可用、6 阻塞），Rust 测试 16 项通过。
+
+> **v0.4（2026-12-26 第二十八轮）：项目长期记忆 + 工程吧 MVP（本地未发布）。** 新增 `src-tauri/src/memory.rs`（rusqlite bundled，WAL+FTS5）与 `src/MemoryView.tsx`。实现三 scope（user/team/project）、有界 blocks（1600/4000/1600，显式 memory_full，冻结快照并注入总管/岗位 prompt）、Facts（证据、status/confidence、conditions、valid_from/valid_to/superseded_by）、threads/replies/accept_reply/verify_fact/promote_thread（project→team 需人工改写并复制已验证事实）、AI CLI `memory`（只读或 propose 强制 draft+证据+token）、Tauri `memory_call` 与 Rail“工程吧”页面。用户 acceptance 自动生成任务草稿帖+draft fact（证据：task/commit/verdict）；memory 测试 2 项通过，Rust 共 18 项通过。未实现：session_search、写入安全扫描、embedding、stale 自动检测、更多自动沉淀事件。详见 `docs/MEMORY_SYSTEM.md`。
+
+> **v0.4（2026-12-26 第二十九轮）：长期记忆收尾一（本地未发布）。** 实现 session_search（logs/*.jsonl 增量索引 FTS5、真实片段/角色/session/seq、无 LLM 摘要）；写入安全扫描（提示注入/凭据/远程脚本/不可见 Unicode 拒绝并标记 memory_security_blocked）；stale_check（file mtime+size 基线、commit 存在性、变化标 stale 退出默认检索、重新 verify 恢复并刷新基线）；工程吧增加过期检查与 role 便签创建入口；memory CLI 增加结构化 flags 与 args-file/stdin。memory 测试 5 项通过；全量待跑。详见 `docs/MEMORY_SYSTEM.md`。
+
+> **v0.4（2026-12-26 第三十轮）：任意嵌入式工程泛化 + 上游样本实测（本地未发布）。** `project.rs` 增加 ESP-IDF/ESP32、Zephyr、Pico SDK/RP2040、Arduino、IAR、Make、Rust 嵌入式、STM32CubeIDE 检测；PlatformIO `[env:*]` 解析为 profiles；README/docs 纳入多生态配置；capability 标签与 Profile 构建命令按生态化。sidecar `project-context` 接入前版 `detectProject`，brief 输出通用工程探测行。新增 project 测试 2 项；真实下载并测试 Zephyr example-application、ESP-IDF blink（原始文件）、Pico SDK blink 官方子集、PlatformIO wiring-blink；记录在 `artifacts/ADAPTATION_REPORT_2026-12-26.md`。未安装各 SDK，未声称完成固件构建/烧录。
+
+> **v0.4（2026-12-26 第三十一轮）：Markdown/图片/动画/文档 + 自动沉淀扩展 + 文献调研（本地未发布）。** 新增 `Markdown.tsx` 安全渲染与 memo 化并接入会话/工程吧/文件预览；Tauri `read_project_image` 栅格图片读取/校验/尺寸/base64 与前端灯箱；CSS 工具卡入场、busy 扫描线、串口分块动画、content-visibility 与 reduced-motion；`auto_draft_event` 与构建/串口草稿按钮；`docs/RESEARCH_2026-12-26.md` 汇总 Hermes/Letta/Graphiti/A-MEM/Mem0/Anthropic context engineering/Zephyr West 等直接抓取资料。新增 embedded 测试 1、memory 测试 1；前端构建通过，全量回归待跑。
+
+> **v0.4（2026-12-26 第三十二轮）：AI 写工作记忆 blocks + 真实 ESP-IDF v5.3.x 多工程工作区适配（本地未发布）。** 新增 `memory_block_proposals` 与 `propose_block`（证据/原因/上限/安全扫描/去重，仅 pending）、`block_proposals`、`accept_block_proposal`、`reject_block_proposal`；工程吧侧栏 AI 提议卡片，人采纳后 version+1；CLI 支持 `--label/--content-file/--reason`。新增 ESP-IDF 多工程工作区识别（`esp-idf-workspace` / `embedded-workspace`，子工程转 profiles，`idf.py -C "<subdir>" build`）；sidecar 识别真实项目 `F:\qianrushi\xiangmu\ESP-IDF(v5.3.x)` 为工作区、ESP32-S3、37 子工程、1118 文件/40 findings/约 3s；project 工作区测试通过、memory 7 项通过；全量待跑。
+
+> **v0.4（2026-12-26 第三十三轮）：工程卡专属摘要 + 原生导入 + 外部 Agent 离线兜底（本地未发布）。** `ProjectSnapshot.highlights` + GD32/GigaDevice/STM32/Keil/Python 工具/releases 固件制品/项目文档识别；空工程目录提示与单包装目录自动展开；实测真实 GD32 工程 `F:\Project\26H\gd32f407_ball_balance` 卡片显示 GD32F407、Keil MDK-ARM、48 C/90 H、IMU/OLED/巡线/串口/I²C/DMA/Flash/编码器、README 首行；桌面同名导入目录实测为空，现明确提示。欢迎页新增 rfd 文件夹选择、Tauri 拖拽事件/覆盖层；拖拽事件运行实测打开真实 GD32 工程。外部 Agent 未拉取时 5 秒 Core 本地兜底回复、会话恢复 ready；启动时恢复最近 30 分钟 pending；gd32 会话实测干净回复并解锁。Rust 28 项通过，前端构建通过，release SHA256 `79F10D6DFC50C8F2FB170FE764C1C068229065046C5E57733D77E540BCFAD80E`，PID 50752。
+
+> **v0.4（2026-12-26 第三十四轮）：招聘/应聘/开除 Agent + 招聘状态实时同步（本地未发布）。** 接入文案改招聘、更换 Agent 改应聘；InviteModal 轮询招聘状态（pending/connected/expired）并持久化 localStorage、禁止背景点击误关；修复 WorkBuddy/ZCode 已 connect 而 UI 仍等待的问题。新增 `pairing_invite_status`、`revoke_worker`、`remove_member`、人才库、开除确认弹窗；开除撤销 worker 凭证并移除成员。运行时完整验证 pending→connect→connected→blur 保留→到岗返回→人才库→开除清除；Rust 28 项通过；release SHA256 `365D81814F777CCB444E93FF7935ED4298D998C4E29850BAD475163BBBB13CFA`，PID `22768`。
+
 **目标：先验证“用户说目标，总管按需点名，Core 只让有资格的人接单”，暂不开放写代码/设备。**
 
 工作包：
@@ -187,3 +209,7 @@
 - **RM-JIT-RC/LineFollow/EmberProbe 等自有工程**：首个验收对象与构建/工具链/探针/测试/证据规则；不得修改参考工程。
 
 > 版本状态：v0.1.1 已实现；v0.2 及以后为计划，不是既成功能。代码进度以当前实现与测试为准，每完成一项在此勾选并保留验收证据。
+
+> **v0.4（2026-12-26 第三十五轮）：像素风嵌入式公司大厅 · 全新默认前端（本地未发布）。** 安装 modern-web-guidance 1.0.5（全局 + agent skill；检索 motion/card/dialog）、motion 15.0.3、pixelarticons 2.4.2、Press Start 2P、VT323。新增 `OfficeView.tsx` + `office.css`；默认视图 office；Rail 改公司/工位终端/招聘/工程吧；9 岗位像素工位各有专属道具与机器人动画，实时状态来自团队成员/任务会话；名册、人才库、工程速报、暂停/恢复动画、reduced-motion；全局像素主题覆盖招聘/应聘/工程吧/工作台/欢迎页/弹窗。CDP 实测标题/9 工位/6 名成员、暂停↔恢复、无横向溢出；截图 `artifacts/office-lobby.png`、`recruitment-team.png`、`recruitment-modal.png`；release SHA256 `C6193812E2E1C7B4A2B41F0930BFB9753F963EB57BF170C89D66B3B056DF30DC`，PID `52148`。
+> **v0.4（2026-12-26 第三十六轮）：Minecraft 字体 + 群聊复制/引用/@/转发工程吧（本地未发布）。** 安装 `@fontsource/monocraft@6.0.0` + `@fontsource/unifont@6.0.0`，移除 Press Start 2P/VT323，全局字体栈切到 Minecraft 风格像素字体；新增 Rust `copy_to_clipboard`（arboard，含前端回退）；群聊消息新增复制、引用、@提及（成员/岗位候选+高亮）与转发到工程吧（真实 memory thread）；CDP 临时数据实测通过，Rust 32 passed；release SHA256 `ECC057AA5AAC40FB8748F8C66C9C374065A28CD81DBB5D6FECE397584336280A`，PID `46032`。
+> **v0.2.1-beta（2026-12-26）：像素风嵌入式公司 · Minecraft 字体 · 群聊协作 · 员工调岗（GitHub 发布）。** 公司大厅默认视图、9 岗位专属像素工位与实时状态；Monocraft + Unifont；复制/引用/@/转发工程吧；调岗允许跨岗位移动并释放原岗位，总管先交接；宽屏招聘页居中与表单/侧栏排版修复。`npm run build` 通过，Rust 32 passed，全视图 CDP 回归零异常。release SHA256 `4CE041796AA0F0BDEFAE06BD078E13F78923223DE8E743D68476794FA9473D10`。

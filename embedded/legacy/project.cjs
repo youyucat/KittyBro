@@ -2,6 +2,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const os = require('os');
 const { spawnSync } = require('child_process');
 
 // 识别逻辑版本：升级后可自动重识别旧缓存（启动时对比 projects.json 里的 detectVersion）
@@ -213,8 +214,13 @@ function findVsCmake() {
 }
 
 function detectToolchains() {
+  const cacheFile = path.join(os.tmpdir(), 'kittybro-legacy-project-store', 'detected-toolchains-cache.json');
+  try {
+    const cached = JSON.parse(fs.readFileSync(cacheFile, 'utf8'));
+    if (cached && cached.value && Date.now() - Number(cached.at || 0) >= 0 && Date.now() - Number(cached.at || 0) < 60 * 1000) return cached.value;
+  } catch (_e) { /* no fresh cache */ }
   const cmake = which('cmake') || findVsCmake();
-  return {
+  const value = {
     keil: findUv4(),
     cmake,
     armGcc: which('arm-none-eabi-gcc'),
@@ -224,6 +230,8 @@ function detectToolchains() {
     make: which('make') || which('mingw32-make'),
     ninja: which('ninja'),
   };
+  try { fs.mkdirSync(path.dirname(cacheFile), { recursive: true }); fs.writeFileSync(cacheFile, JSON.stringify({ at: Date.now(), value })); } catch (_e) { /* cache is best-effort */ }
+  return value;
 }
 
 function parseSizeToKb(str) {

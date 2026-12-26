@@ -117,6 +117,16 @@ pub async fn create_pairing_invite(
 }
 
 #[tauri::command]
+pub async fn pairing_invite_status(state: State<'_, AppState>, code: String) -> Result<serde_json::Value, String> {
+    gateway::pairing_status(&state.core.data_dir, &code).await
+}
+
+#[tauri::command]
+pub async fn remove_member(state: State<'_, AppState>, member_id: String) -> Result<serde_json::Value, String> {
+    state.core.remove_member(&member_id).await
+}
+
+#[tauri::command]
 pub async fn list_team(state: State<'_, AppState>) -> Result<TeamView, String> {
     Ok(state.core.team_view().await)
 }
@@ -221,7 +231,11 @@ pub async fn embedded_status() -> Result<serde_json::Value, String> {
 }
 
 #[tauri::command]
-pub async fn embedded_tool(command: String, args: serde_json::Value) -> Result<serde_json::Value, String> {
+pub async fn embedded_tool(state: State<'_, AppState>, command: String, args: serde_json::Value) -> Result<serde_json::Value, String> {
+    if matches!(command.as_str(), "status" | "project-context" | "parse-build-log" | "legacy-tools-list" | "legacy-tool-call" | "chips-lookup" | "fault-decode" | "calc" | "ioc-parse" | "staticcheck" | "elf-inspect" | "svd-lookup") {
+        let runtime = state.embedded_runtime.clone();
+        return tokio::task::spawn_blocking(move || runtime.call("embedded-tools", &command, &args)).await.map_err(|e| e.to_string())?;
+    }
     tokio::task::spawn_blocking(move || crate::embedded::run_embedded_tool(&command, &args)).await.map_err(|e| e.to_string())?
 }
 
@@ -263,10 +277,37 @@ pub async fn read_project_text_file(project_root: String, relative_path: String)
 }
 
 #[tauri::command]
+pub async fn memory_call(state: State<'_, AppState>, action: String, args: Option<serde_json::Value>) -> Result<serde_json::Value, String> {
+    let mut payload = args.unwrap_or_else(|| serde_json::json!({}));
+    let Some(obj) = payload.as_object_mut() else { return Err("memory args 必须是对象".into()); };
+    obj.insert("actor".into(), serde_json::json!("user"));
+    let memory = state.core.memory.clone();
+    tokio::task::spawn_blocking(move || memory.dispatch(&action, &payload)).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn read_project_image(project_root: String, relative_path: String) -> Result<serde_json::Value, String> {
+    tokio::task::spawn_blocking(move || crate::embedded::read_project_image(&project_root, &relative_path)).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn pick_project_folder() -> Result<Option<String>, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        rfd::FileDialog::new().set_title("选择嵌入式工程目录").pick_folder().map(|p| p.to_string_lossy().to_string())
+    }).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 pub async fn list_events(
     state: State<'_, AppState>,
     session_id: String,
     after_seq: Option<u64>,
 ) -> Result<Vec<AgentEvent>, String> {
     Ok(state.core.read_events(&session_id, after_seq).await)
+}
+
+#[tauri::command]
+pub fn copy_to_clipboard(text: String) -> Result<(), String> {
+    let mut clipboard = arboard::Clipboard::new().map_err(|e| format!("打开系统剪贴板失败：{e}"))?;
+    clipboard.set_text(text).map_err(|e| format!("写入系统剪贴板失败：{e}"))
 }

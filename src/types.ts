@@ -19,7 +19,7 @@ export interface ImportedContract {
 export interface ProjectSnapshot {
   name: string; root: string; kind: string; branch?: string | null; head?: string | null;
   profile: string; capabilities: string[]; profiles: ProfileInfo[];
-  importedTasks: ImportedTask[]; importedContracts: ImportedContract[]; docs: string[];
+  importedTasks: ImportedTask[]; importedContracts: ImportedContract[]; docs: string[]; highlights?: string[];
   skillCount: number; warnings: string[]; scannedAt: number; scanMs: number;
 }
 export interface Task {

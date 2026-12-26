@@ -1,0 +1,28 @@
+{
+  "version": "0.2.0-beta.1",
+  "tag": "v0.2.0-beta.1",
+  "commit": "9094cb8ba9b6a9ab2181e6d9676691054e0c5e7e",
+  "branch": "youyucat/KittyBro:main",
+  "releaseUrl": "https://github.com/youyucat/KittyBro/releases/tag/v0.2.0-beta.1",
+  "assets": [
+    {
+      "name": "KittyBro-v0.2.0-beta.1-windows-x64.zip",
+      "size": 5630001,
+      "url": "https://github.com/youyucat/KittyBro/releases/download/v0.2.0-beta.1/KittyBro-v0.2.0-beta.1-windows-x64.zip",
+      "digest": "sha256:1e573bc746b17d5edf3cb1653c568e88fd92059fc630f3e05ce3a66274c2759b"
+    },
+    {
+      "name": "KittyBro.exe",
+      "size": 13947904,
+      "url": "https://github.com/youyucat/KittyBro/releases/download/v0.2.0-beta.1/KittyBro.exe",
+      "digest": "sha256:bc2f8dd41c0c933d556beacd65bbd27d244dd935924431da1b9cae2c63f56f7f"
+    },
+    {
+      "name": "kittybro-agent.exe",
+      "size": 965120,
+      "url": "https://github.com/youyucat/KittyBro/releases/download/v0.2.0-beta.1/kittybro-agent.exe",
+      "digest": "sha256:f49cd5184fca3f3e3ee04fc1aacf28efe6757d8e8e016789e6ce1de10351953d"
+    }
+  ],
+  "treeSha": "705dcf304f8dac5439775ddef8cd9f0433d4da49"
+}

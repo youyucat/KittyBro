@@ -1,12 +1,15 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { api, isDesktop } from "./api";
 import TeamView, { MemberAvatar } from "./TeamView";
+import MemoryView from "./MemoryView";
+import Markdown from "./Markdown";
+import OfficeView from "./OfficeView";
 import type {
   AgentEvent, AgentProfile, ManagerPlan, PairingInvite, ProjectSnapshot, RecentProject, Session, Task,
   TeamMember, TeamView as TeamData, VerificationEvidenceSummary, VerifierVerdict, WorktreeDiff,
 } from "./types";
 
-type View = "workbench" | "team";
+type View = "office" | "workbench" | "team" | "memory";
 type Toast = { kind: "info" | "error"; text: string };
 
 const CAP_LABELS: Record<string, string> = {
@@ -16,7 +19,20 @@ const CAP_LABELS: Record<string, string> = {
   "profile-build-script": "Profile 构建", "node-project": "Node", "platformio-state": "PIO 环境",
   "tauri-desktop": "Tauri", cubemx: "CubeMX", "keil-mdk": "Keil", tests: "Tests",
   "github-actions": "Actions", "firmware-artifacts": "固件制品",
+  "esp-idf": "ESP-IDF", esp32: "ESP32", zephyr: "Zephyr", arduino: "Arduino", iar: "IAR", make: "Make",
+  "rust-project": "Rust", "rust-embedded": "Rust 嵌入式", stm32cubeide: "STM32CubeIDE",
+  "pico-sdk": "Pico SDK", rp2040: "RP2040",
+  "esp-idf-workspace": "ESP-IDF 工作区", "embedded-workspace": "多工程工作区",
+  gd32: "GD32", gigadevice: "GigaDevice", gd32f407: "GD32F407", stm32: "STM32", stm32f407: "STM32F407", "python-tools": "Python 工具",
 };
+function capLabel(cap: string) {
+  if (CAP_LABELS[cap]) return CAP_LABELS[cap];
+  if (cap.startsWith("target-")) {
+    const raw = cap.slice(7).toUpperCase();
+    return "MCU " + raw.replace(/^ESP32([A-Z0-9].*)$/, "ESP32-$1");
+  }
+  return cap;
+}
 
 function time(ts: number) {
   return new Date(ts).toLocaleTimeString("zh-CN", { hour12: false, hour: "2-digit", minute: "2-digit", second: "2-digit" });
@@ -36,6 +52,7 @@ function Mark({ small = false }: { small?: boolean }) {
 function Icon({ name }: { name: string }) {
   const paths: Record<string, ReactNode> = {
     grid: <><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></>,
+    home: <><path d="M4 11.5 12 4l8 7.5V20h-5v-5H9v5H4z"/><path d="M9 8V4h3v2"/></>,
     agents: <><circle cx="12" cy="7" r="3"/><path d="M5 21v-2a7 7 0 0 1 14 0v2"/><path d="M18 3.5v2M21 7h-2"/></>,
     team: <><circle cx="9" cy="8" r="3"/><circle cx="17" cy="9" r="2.3"/><path d="M3 20v-1.5A5.5 5.5 0 0 1 8.5 13h1A5.5 5.5 0 0 1 15 18.5V20M16 14a4 4 0 0 1 5 3.9V20"/></>,
     evidence: <><path d="M5 3h10l4 4v14H5z"/><path d="M9 12h6M9 16h6M9 8h2"/></>,
@@ -52,19 +69,29 @@ function Icon({ name }: { name: string }) {
     dot: <><circle cx="12" cy="12" r="4"/></>,
     close: <><path d="m6 6 12 12M18 6 6 18"/></>,
   };
-  return <svg className="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">{paths[name]}</svg>;
+  return <svg className="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">{paths[name]}</svg>;
 }
 
 function Pill({ children, tone = "neutral" }: { children: ReactNode; tone?: string }) {
   return <span className={`pill ${tone}`}>{children}</span>;
 }
 
-function Welcome({ recent, onOpen, busy, path, setPath, error }: {
+function Welcome({ recent, onOpen, busy, path, setPath, error, onPick, picking }: {
   recent: RecentProject[]; onOpen: (path: string) => void; busy: boolean; path: string;
-  setPath: (v: string) => void; error?: string;
+  setPath: (v: string) => void; error?: string; onPick: () => void; picking: boolean;
 }) {
+  const [dragging, setDragging] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    let offDrop: (() => void) | undefined;
+    let offDrag: (() => void) | undefined;
+    api.onProjectDrop((paths) => { const first = paths.find((p) => p.trim()); if (first) onOpen(first); }).then((off) => { if (cancelled) off(); else offDrop = off; }).catch(() => undefined);
+    api.onProjectDrag((active) => setDragging(active)).then((off) => { if (cancelled) off(); else offDrag = off; }).catch(() => undefined);
+    return () => { cancelled = true; offDrop?.(); offDrag?.(); };
+  }, [onOpen]);
   return (
-    <main className="welcome">
+    <main className={`welcome ${dragging ? "dragging" : ""}`}>
+      {dragging && <div className="welcome-drop-overlay"><div><Icon name="folder" /><b>松开以打开工程目录</b><span>支持选择任意嵌入式工程；自动展开外层包装目录</span></div></div>}
       <div className="welcome-glow" />
       <div className="welcome-card">
         <div className="welcome-mark"><Mark /></div>
@@ -76,6 +103,7 @@ function Welcome({ recent, onOpen, busy, path, setPath, error }: {
           <input aria-label="工程路径" value={path} onChange={(e) => setPath(e.target.value)} placeholder="例如 F:\Project\robomaster\RM-JIT-RC" autoFocus />
           <button className="primary-btn" disabled={busy || !path.trim()}>{busy ? "正在建立工程卡…" : "打开工程"}<Icon name="arrow" /></button>
         </form>
+        <div className="welcome-pick-row"><button type="button" className="ghost-btn welcome-pick-btn" onClick={onPick} disabled={busy || picking}><Icon name="folder" />{picking ? "正在打开资源管理器…" : "从资源管理器选择文件夹…"}</button><span>也可以直接把工程文件夹拖进窗口</span></div>
         {error && <div className="inline-error">{error}</div>}
         {recent.length > 0 && (
           <div className="recent-block">
@@ -152,6 +180,16 @@ function InlineSerialPanel({ panelId, projectRoot, params }: { panelId: string; 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [captureInfo, setCaptureInfo] = useState<{ dir?: string; logPath?: string; ndjsonPath?: string; active?: boolean }>({});
+  const [captureDraftNotice, setCaptureDraftNotice] = useState("");
+  async function saveCaptureDraft() {
+    if (!captureInfo.dir) return;
+    setCaptureDraftNotice("正在保存草稿…");
+    try {
+      const recent = chunks.slice(-8).map((c) => c.text).join("").slice(-1200);
+      const r = await api.memoryCall("auto_draft_event", { root: projectRoot, source_kind: "capture", source_ref: captureInfo.logPath || captureInfo.dir, board: "experience", title: `串口采集记录：${pathName || "serial"} @ ${baud}`, claim: `串口采集 ${pathName || "未指定端口"} @ ${baud}，共 ${chunks.length} 个片段。最近输出摘要：${recent || "（无文本输出）"}。请人工补充异常根因与适用条件后验证。`, evidence_refs: [{ kind: "capture", ref: captureInfo.logPath || captureInfo.dir }] });
+      setCaptureDraftNotice(r.alreadyExists ? "该采集记录已有草稿。" : `已创建草稿 ${r.threadId || ""}；请到工程吧人工验证。`);
+    } catch (e) { setCaptureDraftNotice(String(e)); }
+  }
   async function refreshPorts() {
     try {
       const r = await api.panelTool(key, "serial-list", {});
@@ -226,25 +264,55 @@ function InlineSerialPanel({ panelId, projectRoot, params }: { panelId: string; 
     </div>
     {error && <div className="inline-error">{error}</div>}
     {captureInfo.dir && <div className="capture-note">实时采集文件：<span className="mono">{captureInfo.logPath || captureInfo.dir}</span>{captureInfo.active ? " · 正在持续写入（切换会话/隐藏卡片不停止）" : " · 采集已停止并保存"}</div>}
+    {captureInfo.dir && <div className="inline-tool-row"><button className="ghost-btn small" onClick={() => void saveCaptureDraft()}>沉淀为工程吧草稿</button><span className="memory-hint-inline">以采集文件为证据创建 draft；需人工补充并验证。</span></div>}
+    {captureDraftNotice && <div className="inline-tool-note">{captureDraftNotice}</div>}
   </div>;
 }
 
-function InlineCommandPanel({ panelId, projectRoot, title, kicker, params, danger }: { panelId: string; projectRoot: string; title: string; kicker: string; params: Record<string, unknown>; danger?: boolean }) {
+function InlineCommandPanel({ panelId, projectRoot, title, kicker, params, danger, diagnose }: { panelId: string; projectRoot: string; title: string; kicker: string; params: Record<string, unknown>; danger?: boolean; diagnose?: boolean }) {
   const [command, setCommand] = useState(typeof params.command === "string" ? params.command : "");
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<Record<string, unknown> | null>(null);
   const [error, setError] = useState("");
+  const [diagnosis, setDiagnosis] = useState<Record<string, unknown> | null>(null);
+  const [failedBuild, setFailedBuild] = useState<{ command: string; errorCount: number; sourceRef: string } | null>(null);
+  const [draftNotice, setDraftNotice] = useState("");
+  async function saveBuildDraft() {
+    if (!failedBuild) return;
+    setDraftNotice("正在保存草稿…");
+    try {
+      const r = await api.memoryCall("auto_draft_event", { root: projectRoot, source_kind: "build_diagnose", source_ref: failedBuild.sourceRef, build_passed: true, board: "toolchain", title: `构建修复：${failedBuild.command.slice(0, 100)}`, claim: `命令「${failedBuild.command}」此前构建失败（诊断出 ${failedBuild.errorCount} 条错误），修正后第二次构建 exit 0。请人工补充根因与修复步骤后验证。`, evidence_refs: [{ kind: "build", ref: `exitCode=0; ${failedBuild.command}; previousErrors=${failedBuild.errorCount}` }] });
+      setDraftNotice(r.alreadyExists ? "已存在同来源草稿。" : `已保存到工程吧草稿 ${r.threadId || ""}；请到工程吧人工验证。`);
+    } catch (e) { setDraftNotice(String(e)); }
+  }
   async function run() {
     if (!command.trim()) { setError("请先填写命令"); return; }
     setBusy(true); setError("");
-    try { setResult(await api.runProjectCommand(projectRoot, command.trim())); }
-    catch (e) { setError(String(e)); setResult(null); } finally { setBusy(false); }
+    try {
+      const r = await api.runProjectCommand(projectRoot, command.trim());
+      setResult(r); setDiagnosis(null);
+      if (diagnose && r.exitCode !== 0 && r.exitCode !== null) {
+        try {
+          const diag = await api.embeddedTool("parse-build-log", { text: `${String(r.stdout || "")}\n${String(r.stderr || "")}`, maxErrors: 6 });
+          setDiagnosis(diag);
+          const errCount = Number(((diag.summary || {}) as { errorCount?: number }).errorCount || 1);
+          setFailedBuild({ command: command.trim(), errorCount: errCount, sourceRef: `build_diagnose:${command.trim()}:${Date.now()}` });
+          setDraftNotice("");
+        } catch { /* keep raw output usable */ }
+      } else if (diagnose && r.exitCode === 0) { setDraftNotice(""); }
+    }
+    catch (e) { setError(String(e)); setResult(null); setDiagnosis(null); } finally { setBusy(false); }
   }
-  return <div className={`inline-tool-card command-card ${danger ? "danger" : ""}`}>
+  const diagSummary = (diagnosis?.summary || {}) as { errorCount?: number; warningCount?: number };
+  const diagErrors = Array.isArray(diagnosis?.errors) ? diagnosis.errors as Array<{ category?: string; message?: string; file?: string; line?: number }> : [];
+  return <div className={`inline-tool-card command-card ${danger ? "danger" : ""} ${busy ? "is-busy" : ""}`} aria-busy={busy}>
     <div className="inline-tool-head"><div><span>{kicker}</span><b>{title}</b></div><span className="pill green">无需发给模型</span></div>
     <div className="inline-tool-row"><input className="serial-input" value={command} onChange={(e) => setCommand(e.target.value)} placeholder={danger ? "输入烧录命令后手动点击执行…" : "输入构建命令，例如 cmake --build build"} /><button className="primary-btn small" disabled={busy} onClick={() => void run()}>{busy ? "执行中…" : danger ? "确认执行烧录命令" : "运行构建"}</button></div>
     {result && <div className="command-output"><div className="command-meta">exit {String(result.exitCode ?? "—")} · {String(result.durationMs ?? 0)}ms · {String(result.command || "")}</div><pre>{String(result.stdout || "")}{String(result.stderr || "") || "(无输出)"}</pre></div>}
+    {diagnosis && <div className="build-diagnosis"><div className="command-meta">结构化诊断 · {diagSummary.errorCount ?? 0} errors · {diagSummary.warningCount ?? 0} warnings</div>{diagErrors.map((item, i) => <div className="diag-item" key={i}><span className={`diag-tag ${item.category || "other"}`}>{item.category || "other"}</span><b>{item.message || ""}</b>{item.file && <small className="mono">{item.file}{item.line ? `:${item.line}` : ""}</small>}</div>)}{String(diagnosis.next || "") && <div className="diag-next">{String(diagnosis.next)}</div>}</div>}
     {error && <div className="inline-error">{error}</div>}
+    {failedBuild && result && Number(result.exitCode) === 0 && <div className="inline-tool-row"><button className="ghost-btn small" onClick={() => void saveBuildDraft()}>沉淀为工程吧草稿</button><span className="memory-hint-inline">先失败、后成功的修复记录；保存为 draft，需人工验证。</span></div>}
+    {draftNotice && <div className="inline-tool-note">{draftNotice}</div>}
     <div className="inline-tool-note">{danger ? "烧录/寄存器写入会影响真实设备：必须先由总管内核对硬件接线/授权；只有你手动点击按钮才会执行。" : "命令在当前工程根目录运行；输出只保存在本面板与本机，不会自动发给模型。"}</div>
   </div>;
 }
@@ -258,12 +326,13 @@ function InlineRttPanel({ projectRoot }: { projectRoot: string }) {
   </div>;
 }
 
-function InlineFilePanel({ params }: { params: Record<string, unknown> }) {
+function InlineFilePanel({ params, projectRoot }: { params: Record<string, unknown>; projectRoot: string }) {
   const content = String(params.content || "");
   const pathName = String(params.path || "");
+  const isMarkdown = /\.(md|markdown|mdx)$/i.test(pathName);
   return <div className="inline-tool-card file-card">
     <div className="inline-tool-head"><div><span>FILE · 权威入口预览</span><b className="mono">{pathName}</b></div><span className="pill green">{params.truncated ? "已截断" : "只读"}</span></div>
-    <pre className="file-preview">{content || "(空文件)"}</pre>
+    {isMarkdown ? <div className="file-preview md-file-preview"><Markdown text={content} projectRoot={projectRoot} /></div> : <pre className="file-preview">{content || "(空文件)"}</pre>}
     <div className="inline-tool-note">来自当前工程权威入口；只读预览，不修改文件，也不发给模型。{String(params.bytes || "") && ` · ${String(params.bytes)} bytes`}</div>
   </div>;
 }
@@ -297,12 +366,12 @@ function ToolPanelCard({ event }: { event: AgentEvent }) {
   const projectRoot = d.projectRoot || "";
   const params = d.params || {};
   if (d.tool === "serial") return <InlineSerialPanel panelId={panelId} projectRoot={projectRoot} params={params} />;
-  if (d.tool === "build") return <InlineCommandPanel panelId={panelId} projectRoot={projectRoot} title="编译控制台" kicker="BUILD · 编译" params={params} />;
+  if (d.tool === "build") return <InlineCommandPanel panelId={panelId} projectRoot={projectRoot} title="编译控制台" kicker="BUILD · 编译" params={params} diagnose />;
   if (d.tool === "flash") return <InlineCommandPanel panelId={panelId} projectRoot={projectRoot} title="烧录面板" kicker="FLASH · 烧录 / 写入" params={params} danger />;
   if (d.tool === "rtt") return <InlineRttPanel projectRoot={projectRoot} />;
   if (d.tool === "shell") return <InlineCommandPanel panelId={panelId} projectRoot={projectRoot} title="工程命令" kicker="SHELL · 工程命令" params={params} />;
   if (d.tool === "info") return <InlineInfoPanel params={params} />;
-  if (d.tool === "file") return <InlineFilePanel params={params} />;
+  if (d.tool === "file") return <InlineFilePanel params={params} projectRoot={projectRoot} />;
   return null;
 }
 
@@ -385,9 +454,9 @@ function WorkspaceModal({ task, onClose, onChanged, onToast }: { task: Task; onC
   </div>;
 }
 
-function EventRow({ event, agentName, member, planStatus, roleName, onDecidePlan, onCancelPlan, roles, onReassignPlan }: { event: AgentEvent; agentName: string; member?: TeamMember | null; planStatus?: string; roleName?: (id: string) => string; onDecidePlan?: (id: string, approve: boolean) => Promise<void> | void; onCancelPlan?: (id: string) => Promise<void> | void; roles?: { id: string; shortTitle: string }[]; onReassignPlan?: (planId: string, stepIndex: number, roleId: string) => void }) {
+function EventRow({ event, agentName, member, planStatus, roleName, onDecidePlan, onCancelPlan, roles, onReassignPlan, projectRoot, onQuote, onCopy, onForward, forwardingSeq }: { event: AgentEvent; agentName: string; projectRoot: string; member?: TeamMember | null; planStatus?: string; roleName?: (id: string) => string; onDecidePlan?: (id: string, approve: boolean) => Promise<void> | void; onCancelPlan?: (id: string) => Promise<void> | void; roles?: { id: string; shortTitle: string }[]; onReassignPlan?: (planId: string, stepIndex: number, roleId: string) => void; onQuote?: (event: AgentEvent, author: string) => void; onCopy?: (event: AgentEvent, author: string) => void; onForward?: (event: AgentEvent, author: string) => void; forwardingSeq?: number | null }) {
   if (event.kind === "user.message") {
-    return <div className="event user"><span className="avatar user">你</span><div className="bubble-wrap"><div className="event-meta"><b>你</b><span>{time(event.tsMs)}</span></div><div className="bubble user-bubble">{event.text}</div></div></div>;
+    return <div className="event user"><span className="avatar user">你</span><div className="bubble-wrap"><div className="event-meta"><b>你</b><span>{time(event.tsMs)}</span></div><div className="bubble user-bubble"><Markdown text={event.text} projectRoot={projectRoot} /></div><MessageActions event={event} author="你" onQuote={onQuote} onCopy={onCopy} onForward={onForward} forwarding={forwardingSeq === event.seq} /></div></div>;
   }
   if (event.kind === "tool.panel") return <ToolPanelCard event={event} />;
   if (event.kind === "team.question") {
@@ -418,59 +487,107 @@ function EventRow({ event, agentName, member, planStatus, roleName, onDecidePlan
   if (event.kind === "agent.tool") {
     return <div className="event tool"><span className="tool-icon"><Icon name="terminal" /></span><div className="bubble-wrap"><div className="event-meta"><b>{agentName}</b><span>工具 · {time(event.tsMs)}</span></div><div className="bubble tool-bubble">{event.text}</div></div></div>;
   }
-  return <div className="event assistant">{event.role === "assistant" ? <MemberAvatar member={member} size={28} /> : <span className="avatar system">K</span>}<div className="bubble-wrap"><div className="event-meta"><b>{event.role === "assistant" ? agentName : "KittyBro"}</b>{event.role === "assistant" && member?.roleTitle && <span className="msg-role">{member.roleTitle}</span>}<span>{time(event.tsMs)}</span></div><div className="bubble assistant-bubble">{event.text}</div></div></div>;
+  const authorName = event.role === "assistant" ? agentName : "KittyBro";
+  return <div className="event assistant">{event.role === "assistant" ? <MemberAvatar member={member} size={28} /> : <span className="avatar system">K</span>}<div className="bubble-wrap"><div className="event-meta"><b>{authorName}</b>{event.role === "assistant" && member?.roleTitle && <span className="msg-role">{member.roleTitle}</span>}<span>{time(event.tsMs)}</span></div><div className="bubble assistant-bubble"><Markdown text={event.text} projectRoot={projectRoot} /></div><MessageActions event={event} author={authorName} onQuote={onQuote} onCopy={onCopy} onForward={onForward} forwarding={forwardingSeq === event.seq} /></div></div>;
 }
 
 function AgentsView({ agents, onBack, onInvite }: { agents: AgentProfile[]; onBack: () => void; onInvite: () => void }) {
   return <main className="agents-view">
-    <div className="view-head"><div><div className="section-kicker">AGENT RUNTIME</div><h1>Worker 接入面</h1><p>KittyBro 拥有外层 ADE；推理与工具循环由这些 Agent 提供。你可以安装适配器，也可以把接入指令粘贴进正在使用的 Agent 对话，让它自己连进来。</p></div><div className="view-actions"><button className="primary-btn" onClick={onInvite}><Icon name="plus" />接入已有 Agent</button><button className="ghost-btn" onClick={onBack}>返回工作台</button></div></div>
+    <div className="view-head"><div><div className="section-kicker">AGENT RUNTIME</div><h1>Agent 招聘面</h1><p>KittyBro 拥有外层 ADE；推理与工具循环由这些 Agent 提供。你可以安装适配器，也可以把招聘指令粘贴进正在使用的 Agent 对话，让它来 KittyBro 应聘到岗。</p></div><div className="view-actions"><button className="primary-btn" onClick={onInvite}><Icon name="plus" />接入已有 Agent</button><button className="ghost-btn" onClick={onBack}>返回工作台</button></div></div>
     <div className="agent-cards">{agents.map((a) => <article key={a.id} className={`agent-card ${a.available ? "available" : "unavailable"}`}>
       <div className="agent-card-head"><span className={`agent-symbol ${a.id === "demo" ? "demo" : a.id.startsWith("claude") ? "claude" : a.kind === "remote-copy" ? "remote" : "other"}`}>{a.id === "demo" ? "KP" : a.id.startsWith("claude") ? "C" : a.kind === "remote-copy" ? "↗" : "A"}</span><div><h3>{a.name}</h3><Pill tone={a.available ? "green" : "muted"}>{a.available ? a.kind === "remote-copy" ? "外部已接入" : "本机可用" : a.path ? "已探测 · 待接入" : "未找到"}</Pill></div></div>
       <p>{a.description}</p><dl><div><dt>适配器</dt><dd>{a.kind}</dd></div><div><dt>边界</dt><dd>{a.safety}</dd></div><div><dt>路径</dt><dd className="mono">{a.path || (a.kind === "remote-copy" ? "由用户现有 Agent 对话持有" : "内置进程内 worker")}</dd></div></dl>
     </article>)}</div>
-    <div className="contract-note"><Icon name="arrow" /><div><b>复制指令式接入</b><p>KittyBro 生成 10 分钟有效的一次性接入码。你把指令粘贴到 DSH 或其他有 Shell 能力的 Agent 对话，Agent 执行 <span className="mono">kittybro-agent connect</span> 后即出现在这里。任务通过本机文件邮箱投递，Agent 用 <span className="mono">inbox / reply / done</span> 回传；不开放网络端口。该类 Agent 由外部自管，KittyBro 尚未强制它的工具权限。</p></div></div>
+    <div className="contract-note"><Icon name="arrow" /><div><b>复制指令式招聘</b><p>KittyBro 生成 10 分钟有效的一次性招聘码。你把指令粘贴到 DSH、WorkBuddy、ZCode 或其他有 Shell 能力的 Agent 对话，Agent 执行 <span className="mono">kittybro-agent connect</span> 后即到岗并出现在这里。任务通过本机文件邮箱投递，Agent 用 <span className="mono">inbox / reply / done</span> 回传；不开放网络端口。该类 Agent 由外部自管，KittyBro 尚未强制它的工具权限。</p></div></div>
     <div className="contract-note"><Icon name="shield" /><div><b>Rust Supervisor 约束</b><p>用户消息先持久化；worker 由 Rust 托管并异步读取输出；事件以 28ms/128 条批量送往 WebView；取消通过 watch 信号；完整日志独立于 UI 存在于磁盘。</p></div></div>
   </main>;
 }
 
 async function copyText(text: string) {
-  try { await navigator.clipboard.writeText(text); return true; }
+  try { await api.copyToClipboard(text); return true; }
   catch {
-    const el = document.createElement("textarea"); el.value = text; el.style.position = "fixed"; el.style.opacity = "0";
-    document.body.appendChild(el); el.select(); const ok = document.execCommand("copy"); el.remove(); return ok;
+    try { await navigator.clipboard.writeText(text); return true; }
+    catch {
+      const el = document.createElement("textarea"); el.value = text; el.style.position = "fixed"; el.style.opacity = "0";
+      document.body.appendChild(el); el.select(); const ok = document.execCommand("copy"); el.remove(); return ok;
+    }
   }
 }
 
-function InviteModal({ onClose }: { onClose: () => void }) {
+function MessageActions({ event, author, onQuote, onCopy, onForward, forwarding }: {
+  event: AgentEvent; author: string;
+  onQuote?: (event: AgentEvent, author: string) => void;
+  onCopy?: (event: AgentEvent, author: string) => void;
+  onForward?: (event: AgentEvent, author: string) => void;
+  forwarding?: boolean;
+}) {
+  if (!event.text?.trim()) return null;
+  return <div className="message-actions" aria-label="消息操作">
+    <button type="button" onClick={() => onCopy?.(event, author)} title="复制这条消息的原文">复制</button>
+    <button type="button" onClick={() => onQuote?.(event, author)} title="在输入框中引用并回复这条消息">引用</button>
+    <button type="button" onClick={() => onForward?.(event, author)} disabled={forwarding} title="把这条消息及其上下文转发到当前工程的工程吧">{forwarding ? "转发中…" : "转发到工程吧"}</button>
+  </div>;
+}
+
+const INVITE_STORAGE_KEY = "kittybro.recruit.invite.v1";
+function InviteModal({ onClose, onAccepted }: { onClose: () => void; onAccepted?: () => void | Promise<void> }) {
   const [name, setName] = useState("DSH Agent");
   const [tool, setTool] = useState("dsh");
-  const [invite, setInvite] = useState<PairingInvite | null>(null);
+  const [invite, setInvite] = useState<PairingInvite | null>(() => {
+    try { const raw = localStorage.getItem(INVITE_STORAGE_KEY); if (raw) { const saved = JSON.parse(raw) as PairingInvite; if (saved && saved.code && saved.expiresAt > Date.now()) return saved; localStorage.removeItem(INVITE_STORAGE_KEY); } } catch { /* ignore broken storage */ }
+    return null;
+  });
+  const [status, setStatus] = useState<{ status?: string; workerId?: string; workerName?: string; toolName?: string; message?: string }>({ status: "pending" });
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState("");
+  const acceptedRef = useRef(onAccepted); acceptedRef.current = onAccepted;
+  useEffect(() => {
+    if (!invite) return;
+    let stopped = false;
+    let notified = false;
+    async function poll() {
+      try {
+        const s = await api.pairingInviteStatus(invite!.code);
+        if (stopped) return;
+        setStatus(s);
+        if (s.status === "connected" && !notified) { notified = true; try { await acceptedRef.current?.(); } catch { /* status will still show connected */ } }
+      } catch (e) { if (!stopped) setError(String(e)); }
+    }
+    void poll();
+    const timer = window.setInterval(() => { if (!stopped) void poll(); }, 1400);
+    return () => { stopped = true; window.clearInterval(timer); };
+  }, [invite]);
   async function generate() {
-    setBusy(true); setError(""); setCopied(false);
-    try { setInvite(await api.createPairingInvite(name.trim(), tool.trim())); }
-    catch (e) { setError(String(e)); } finally { setBusy(false); }
+    setBusy(true); setError(""); setCopied(false); setStatus({ status: "pending" });
+    try {
+      const created = await api.createPairingInvite(name.trim(), tool.trim());
+      localStorage.setItem(INVITE_STORAGE_KEY, JSON.stringify(created));
+      setInvite(created);
+    } catch (e) { setError(String(e)); } finally { setBusy(false); }
   }
   async function copy() {
     if (!invite) return;
     setCopied(await copyText(invite.prompt));
     window.setTimeout(() => setCopied(false), 1800);
   }
-  return <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+  function resetInvite() { localStorage.removeItem(INVITE_STORAGE_KEY); setInvite(null); setStatus({ status: "pending" }); setError(""); }
+  function finish() { localStorage.removeItem(INVITE_STORAGE_KEY); onClose(); }
+  const connected = status.status === "connected";
+  return <div className="modal-backdrop invite-backdrop">
     <div className="modal invite-modal">
-      <div className="modal-head"><div><div className="section-kicker">COPY · PASTE · CONNECT</div><h2>接入已有 Agent</h2></div><button className="icon-btn" onClick={onClose}><Icon name="close" /></button></div>
-      <div className="invite-steps"><div><span>01</span><b>生成一次性指令</b><small>填入 Agent 名称与工具标识。</small></div><div><span>02</span><b>粘贴到 Agent 对话</b><small>在 DSH 等已有对话中发送，让它执行接入命令。</small></div><div><span>03</span><b>自动出现在 Agents</b><small>随后创建任务并选择它。</small></div></div>
-      <div className="form-grid invite-fields"><label>Agent 名称<input value={name} onChange={(e) => setName(e.target.value)} placeholder="例如 DSH Agent" /></label><label>工具标识<input value={tool} onChange={(e) => setTool(e.target.value)} placeholder="dsh / claude-code / my-agent" /></label></div>
-      {!invite && <button className="primary-btn invite-generate" onClick={generate} disabled={busy || !name.trim() || !tool.trim()}>{busy ? "正在生成安全接入码…" : "生成接入指令"}<Icon name="arrow" /></button>}
+      <div className="modal-head"><div><div className="section-kicker">RECRUIT · COPY · CONNECT</div><h2>招聘已有 Agent</h2></div><button className="icon-btn" aria-label="关闭招聘弹窗" title="关闭招聘弹窗" onClick={finish}><Icon name="close" /></button></div>
+      <div className="invite-steps"><div><span>01</span><b>生成一次性招聘指令</b><small>填好候选 Agent 的名称与工具标识。</small></div><div><span>02</span><b>把招聘指令发给 Agent</b><small>在 DSH、WorkBuddy、ZCode 等对话里发送，让它执行招聘命令。</small></div><div><span>03</span><b>自动到岗</b><small>通过后出现在团队人才库，可以来应聘岗位。</small></div></div>
+      <div className="form-grid invite-fields"><label>Agent 名称<input value={name} onChange={(e) => setName(e.target.value)} placeholder="例如 宝宝 / 阿智 / DSH Agent" /></label><label>工具标识<input value={tool} onChange={(e) => setTool(e.target.value)} placeholder="WorkBuddy / ZCode / dsh / claude-code" /></label></div>
+      {!invite && <button className="primary-btn invite-generate" onClick={generate} disabled={busy || !name.trim() || !tool.trim()}>{busy ? "正在生成招聘指令…" : "生成招聘指令"}<Icon name="arrow" /></button>}
       {error && <div className="inline-error">{error}</div>}
       {invite && <>
-        <div className="invite-meta"><span><i className="live-dot" />等待 {invite.workerName} 接入</span><span className="mono">{invite.code}</span></div>
-        <div className="invite-prompt-head"><span>复制下面整段，发送到你的 Agent 对话</span><button className="ghost-btn small" onClick={copy}>{copied ? "已复制 ✓" : "复制指令"}</button></div>
+        <div className={`invite-meta ${connected ? "connected" : status.status === "expired" ? "expired" : "pending"}`}><span><i className="live-dot" />{connected ? `已到岗 ✓ ${status.workerName || invite.workerName}（${status.toolName || invite.toolName}）` : status.status === "expired" ? "招聘指令已过期，请重新生成" : `等待 ${invite.workerName} 执行招聘指令…`}</span><span className="mono">{invite.code}</span></div>
+        {connected ? <div className="invite-connected"><b>招聘成功，Agent 已到岗</b><span>{status.workerId ? `员工编号 ${status.workerId} · ` : ""}现在可以去团队里让 TA「应聘」岗位；此窗口不会因切换应用到其他软件而丢失。</span></div> : status.status !== "expired" && <div className="invite-live-hint"><span className="spinner" />正在监听招聘结果，每 1.4 秒自动刷新；切换窗口不会关闭本窗口。</div>}
+        <div className="invite-prompt-head"><span>复制下面整段，发送给候选 Agent</span><button className="ghost-btn small" onClick={copy}>{copied ? "已复制 ✓" : "复制招聘指令"}</button></div>
         <pre className="invite-prompt">{invite.prompt}</pre>
-        <div className="modal-note"><Icon name="shield" /><span>接入码 10 分钟内有效且只能使用一次。外部 Agent 由你的工具进程运行；只读是当前契约约定，KittyBro 尚未托管其权限。任意本机脚本都能用此码注册，请只粘贴到可信 Agent。</span></div>
-        <div className="modal-actions"><button className="ghost-btn" onClick={() => setInvite(null)}>重新生成</button><button className="primary-btn" onClick={onClose}>完成，返回团队</button></div>
+        <div className="modal-note"><Icon name="shield" /><span>招聘码 10 分钟内有效且只能使用一次。外部 Agent 由你的工具进程运行；只读是当前契约约定，KittyBro 尚未托管其权限。请只把招聘指令粘贴给可信 Agent。</span></div>
+        <div className="modal-actions"><button className="ghost-btn" onClick={resetInvite}>重新招聘</button><button className="primary-btn" onClick={finish}>{connected ? "已到岗，返回团队" : "完成，返回团队"}</button></div>
       </>}
     </div>
   </div>;
@@ -478,7 +595,7 @@ function InviteModal({ onClose }: { onClose: () => void }) {
 
 export default function App() {
   const [booting, setBooting] = useState(true);
-  const [view, setView] = useState<View>("workbench");
+  const [view, setView] = useState<View>("office");
   const [agents, setAgents] = useState<AgentProfile[]>([]);
   const [recent, setRecent] = useState<RecentProject[]>([]);
   const [project, setProject] = useState<ProjectSnapshot | null>(null);
@@ -490,10 +607,15 @@ export default function App() {
   const [eventsLoading, setEventsLoading] = useState(false);
   const [pathInput, setPathInput] = useState("");
   const [opening, setOpening] = useState(false);
+  const [picking, setPicking] = useState(false);
   const [openError, setOpenError] = useState("");
   const [modal, setModal] = useState(false);
   const [prompt, setPrompt] = useState("");
   const [sending, setSending] = useState(false);
+  const [quote, setQuote] = useState<{ author: string; text: string; seq: number; tsMs: number } | null>(null);
+  const [mentionOpen, setMentionOpen] = useState(false);
+  const [mentionQuery, setMentionQuery] = useState("");
+  const [forwardingSeq, setForwardingSeq] = useState<number | null>(null);
   const [toast, setToast] = useState<Toast | null>(null);
   const [inviteOpen, setInviteOpen] = useState(false);
   const [workspaceOpen, setWorkspaceOpen] = useState(false);
@@ -504,6 +626,7 @@ export default function App() {
   const selectedRef = useRef<string | null>(null);
   const projectRef = useRef<ProjectSnapshot | null>(null);
   const transcriptRef = useRef<HTMLDivElement>(null);
+  const promptRef = useRef<HTMLTextAreaElement>(null);
   selectedRef.current = selectedId;
   projectRef.current = project;
   const selectedSession = sessions.find((s) => s.id === selectedId) || null;
@@ -511,6 +634,12 @@ export default function App() {
   const taskSessions = selectedTaskId ? sessions.filter((s) => s.taskId === selectedTaskId).sort((a, b) => (a.kind === "group" ? 0 : 1) - (b.kind === "group" ? 0 : 1) || b.createdAt - a.createdAt) : [];
   const selectedAgent = agents.find((a) => a.id === selectedSession?.agentId) || null;
   const selectedMember = team.members.find((m) => m.id === selectedSession?.memberId) || team.members.find((m) => m.agentId === selectedSession?.agentId) || null;
+  const mentionNames = Array.from(new Set([
+    ...team.members.filter((m) => m.roleId && !m.agentId.startsWith("builtin:")).map((m) => m.displayName),
+    ...team.roles.map((r) => r.shortTitle.replace(/\s*\/\s*/g, "/")),
+    "总管", "所有人",
+  ].filter(Boolean))) as string[];
+  useEffect(() => { setQuote(null); setMentionOpen(false); setForwardingSeq(null); }, [selectedId]);
   const defaultAgent = useMemo(() => agents.find((a) => a.available)?.id || "demo", [agents]);
   const planStatus: Record<string, string> = {};
   for (const e of events) {
@@ -597,7 +726,7 @@ export default function App() {
   }, [toast]);
 
   async function loadProject(snapshot: ProjectSnapshot) {
-    setProject(snapshot); setView("workbench"); setSelectedTaskId(null); setSelectedId(null); setEvents([]); setWorkspaceOpen(false);
+    setProject(snapshot); setView("office"); setSelectedTaskId(null); setSelectedId(null); setEvents([]); setWorkspaceOpen(false);
     setRecent(await api.listRecentProjects());
     const [t, s] = await Promise.all([api.listTasks(snapshot.root), api.listSessions(snapshot.root)]);
     setTasks(t); setSessions(s);
@@ -613,6 +742,14 @@ export default function App() {
       if (path !== pathInput) setPathInput(snap.root);
       await loadProject(snap);
     } catch (e) { setOpenError(String(e)); } finally { setOpening(false); }
+  }
+  async function pickProjectFolder() {
+    if (picking || opening) return;
+    setPicking(true); setOpenError("");
+    try {
+      const picked = await api.pickProjectFolder();
+      if (picked) { setPathInput(picked); await openProject(picked); }
+    } catch (e) { setOpenError(String(e)); } finally { setPicking(false); }
   }
   async function createTaskAndSession(data: { title: string }) {
     if (!project) return;
@@ -638,6 +775,80 @@ export default function App() {
       setSessions((prev) => [session, ...prev]); setSelectedId(session.id); setPrompt("请基于工程卡给出只读巡检结论：工程形态、风险、当前证据缺口和建议的下一步。");
     } catch (e) { setToast({ kind: "error", text: String(e) }); }
   }
+  async function handleCopyMessage(event: AgentEvent) {
+    const ok = await copyText(event.text || "");
+    setToast({ kind: ok ? "info" : "error", text: ok ? "已复制消息原文" : "复制失败，请重试" });
+  }
+  function handleQuoteMessage(event: AgentEvent, author: string) {
+    const text = (event.text || "").trim();
+    if (!text) return;
+    setQuote({ author, text, seq: event.seq, tsMs: event.tsMs });
+    setMentionOpen(false);
+    setToast({ kind: "info", text: `已引用 ${author} 的消息，输入回复后发送` });
+    window.requestAnimationFrame(() => promptRef.current?.focus());
+  }
+  async function handleForwardMessage(event: AgentEvent, author: string) {
+    if (!selectedSession || !project || !event.text?.trim()) return;
+    setForwardingSeq(event.seq);
+    try {
+      const sessionKind = selectedSession.kind === "group" ? "任务群聊" : "员工专属会话";
+      const when = new Date(event.tsMs).toLocaleString("zh-CN", { hour12: false });
+      const title = `群聊转发 · ${(selectedTask?.title || selectedSession.title || "任务协作").slice(0, 110)}`;
+      const body = `> **来源**：${sessionKind} · ${author}\n> **时间**：${when}\n> **会话**：${selectedSession.title} · 事件 #${event.seq}\n\n${event.text.trim()}\n\n---\n由 KittyBro 群聊消息转发；保留原文，未做真实性验证。`;
+      const r = await api.memoryCall("create_thread", {
+        root: project.root, scope: "project", board: "general", title, body,
+        tags: ["群聊转发", "任务协作"], source_kind: "group_chat", source_ref: `${selectedSession.id}#${event.seq}`,
+      });
+      const thread = (r.thread || {}) as { id?: string };
+      setToast({ kind: "info", text: `已转发到工程吧${thread.id ? ` · ${thread.id}` : ""}` });
+    } catch (e) {
+      setToast({ kind: "error", text: `转发到工程吧失败：${String(e)}` });
+    } finally { setForwardingSeq(null); }
+  }
+  function updatePromptFromInput(value: string, caret: number | null) {
+    setPrompt(value);
+    const before = value.slice(0, caret ?? value.length);
+    const token = before.match(/@([^\s@]*)$/);
+    if (token) { setMentionQuery(token[1]); setMentionOpen(true); }
+    else setMentionOpen(false);
+  }
+  function insertMention(name: string) {
+    const el = promptRef.current;
+    const caret = el?.selectionStart ?? prompt.length;
+    const before = prompt.slice(0, caret);
+    const after = prompt.slice(caret);
+    const token = before.match(/@([^\s@]*)$/);
+    const start = token ? before.length - token[1].length - 1 : before.length;
+    const next = token
+      ? before.slice(0, start) + "@" + name + " " + after
+      : before + (before.length > 0 && !/\s$/.test(before) ? " " : "") + "@" + name + " " + after;
+    setPrompt(next);
+    setMentionOpen(false);
+    setMentionQuery("");
+    window.requestAnimationFrame(() => {
+      if (!el) return;
+      el.focus();
+      const pos = token ? start + 1 + name.length + 1 : before.length + (before.length > 0 && !/\s$/.test(before) ? 1 : 0) + 1 + name.length + 1;
+      el.setSelectionRange(pos, pos);
+    });
+  }
+  function openMentionPicker() {
+    const el = promptRef.current;
+    const caret = el?.selectionStart ?? prompt.length;
+    const before = prompt.slice(0, caret);
+    const after = prompt.slice(caret);
+    const needsSpace = before.length > 0 && !/\s$/.test(before);
+    const lead = needsSpace ? " @" : "@";
+    setPrompt(before + lead + after);
+    setMentionQuery("");
+    setMentionOpen(true);
+    window.requestAnimationFrame(() => {
+      if (!el) return;
+      el.focus();
+      const pos = before.length + lead.length;
+      el.setSelectionRange(pos, pos);
+    });
+  }
   async function send() {
     if (!selectedId || !prompt.trim() || sending) return;
     const raw = prompt.trim();
@@ -659,10 +870,13 @@ export default function App() {
       return;
     }
     setSending(true);
-    const text = prompt.trim(); setPrompt("");
+    const text = prompt.trim();
+    const quoted = quote ? `> **引用 ${quote.author}** · #${quote.seq}\n> ${quote.text.replace(/\n/g, "\n> ")}\n\n` : "";
+    setPrompt(""); setMentionOpen(false);
     try {
-      await api.sendMessage(selectedId, text);
+      await api.sendMessage(selectedId, quoted + text);
       setSessions((prev) => prev.map((s) => s.id === selectedId ? { ...s, status: "running" } : s));
+      setQuote(null);
     } catch (e) { setPrompt(text); setToast({ kind: "error", text: String(e) }); } finally { setSending(false); }
   }
   async function cancel() {
@@ -679,6 +893,13 @@ export default function App() {
       "cmake-presets": "cmake --list-presets",
       "profile-build-script": "powershell -ExecutionPolicy Bypass -File build.ps1",
       platformio: "pio run",
+      "esp-idf": "idf.py build",
+      zephyr: "west build",
+      "pico-sdk": "cmake -S . -B build && cmake --build build",
+      arduino: "arduino-cli compile .",
+      make: "make",
+      "rust-project": "cargo build",
+      "rust-embedded": "cargo build",
       tests: "ctest --test-dir build --output-on-failure",
     };
     let tool = "info";
@@ -697,15 +918,25 @@ export default function App() {
         "cmake-presets": "CMakePresets.json 中的构建 Profile。",
         "profile-build-script": "build.ps1 提取出的 Profile 与构建入口。",
       };
-      params = { capability: cap, title: CAP_LABELS[cap] || cap, summary: summaries[cap] || "工程扫描识别到的能力。", branch: project.branch || "", head: project.head || "", docs: project.docs, warnings: project.warnings, tasks: project.importedTasks, profiles: project.profiles, skillCount: project.skillCount };
+      params = { capability: cap, title: capLabel(cap), summary: summaries[cap] || "工程扫描识别到的能力。", branch: project.branch || "", head: project.head || "", docs: project.docs, warnings: project.warnings, tasks: project.importedTasks, profiles: project.profiles, skillCount: project.skillCount };
     }
-    try { await api.openToolPanel(selectedId, tool, params); setEvents(await api.listEvents(selectedId)); setToast({ kind: "info", text: `已在对话中打开：${CAP_LABELS[cap] || cap}` }); }
+    try { await api.openToolPanel(selectedId, tool, params); setEvents(await api.listEvents(selectedId)); setToast({ kind: "info", text: `已在对话中打开：${capLabel(cap)}` }); }
     catch (e) { setToast({ kind: "error", text: String(e) }); }
   }
   async function activateProfile(profile: { name: string; source: string }) {
     if (!selectedId) { setToast({ kind: "error", text: "请先在左侧打开任意会话，再点击 Profile 打开编译面板。" }); return; }
     setActiveProfile(profile.name); setActiveCapability(null); setActiveDoc(null);
-    const command = profile.source === "build.ps1" ? `powershell -ExecutionPolicy Bypass -File build.ps1 ${profile.name} -Current` : `cmake --build --preset ${profile.name}`;
+    const command = profile.source === "build.ps1"
+      ? `powershell -ExecutionPolicy Bypass -File build.ps1 ${profile.name} -Current`
+      : profile.source === "platformio.ini"
+        ? `pio run -e ${profile.name}`
+        : profile.source === "esp-idf-workspace"
+          ? `idf.py -C "${profile.name}" build`
+        : project?.kind.includes("ESP-IDF")
+          ? "idf.py build"
+          : project?.kind.includes("Zephyr")
+            ? `west build -b ${profile.name}`
+            : `cmake --build --preset ${profile.name}`;
     try { await api.openToolPanel(selectedId, "build", { command }); setEvents(await api.listEvents(selectedId)); setToast({ kind: "info", text: `已在对话中打开编译面板：${profile.name}` }); }
     catch (e) { setToast({ kind: "error", text: String(e) }); }
   }
@@ -784,9 +1015,11 @@ export default function App() {
   }
 
   if (booting) return <div className="boot"><div className="boot-mark"><Mark /></div><span>KITTYBRO</span><small>正在唤醒工程内核…</small></div>;
-  if (!isDesktop() || (!project && view === "workbench")) return <Welcome recent={recent} onOpen={openProject} busy={opening} path={pathInput} setPath={setPathInput} error={openError} />;
-  if (view === "team") return <div className="shell"><Rail view={view} setView={setView} /><TeamView team={team} onRefresh={refreshTeam} onInvite={() => setInviteOpen(true)} onOpenManagerChat={openManagerChat} onBack={() => setView("workbench")} hasProject={!!project} refreshAgents={refreshAgents} />{inviteOpen && <InviteModal onClose={() => { setInviteOpen(false); refreshAgents(); refreshTeam(); }} />}{toast && <div className={`toast ${toast.kind}`}>{toast.text}</div>}</div>;
+  if (!isDesktop() || (!project && (view === "workbench" || view === "office"))) return <Welcome recent={recent} onOpen={openProject} busy={opening} path={pathInput} setPath={setPathInput} error={openError} onPick={() => void pickProjectFolder()} picking={picking} />;
+  if (view === "office") return <div className="shell office-shell"><Rail view={view} setView={setView} />{project ? <OfficeView project={project} team={team} tasks={tasks} sessions={sessions} onInvite={() => setInviteOpen(true)} onOpenTeam={() => setView("team")} onOpenWorkbench={() => setView("workbench")} onOpenMemory={() => setView("memory")} onOpenTask={(t) => { openTask(t); setView("workbench"); }} /> : <div className="office-empty">请先打开一个工程。</div>}{inviteOpen && <InviteModal onClose={() => { setInviteOpen(false); refreshAgents(); refreshTeam(); }} onAccepted={async () => { await refreshAgents(); await refreshTeam(); }} />}{toast && <div role="status" aria-live="polite" className={`toast ${toast.kind}`}>{toast.text}</div>}</div>;
+  if (view === "team") return <div className="shell"><Rail view={view} setView={setView} /><TeamView team={team} onRefresh={refreshTeam} onInvite={() => setInviteOpen(true)} onOpenManagerChat={openManagerChat} onBack={() => setView("office")} hasProject={!!project} refreshAgents={refreshAgents} />{inviteOpen && <InviteModal onClose={() => { setInviteOpen(false); refreshAgents(); refreshTeam(); }} onAccepted={async () => { await refreshAgents(); await refreshTeam(); }} />}{toast && <div role="status" aria-live="polite" className={`toast ${toast.kind}`}>{toast.text}</div>}</div>;
   if (!project) return null;
+  if (view === "memory") return <div className="shell memory-shell"><Rail view={view} setView={setView} /><MemoryView projectRoot={project.root} projectName={project.name} /></div>;
 
   const running = selectedSession?.status === "running";
   const groupManager = team.members.find((m) => m.id === team.managerMemberId);
@@ -798,9 +1031,9 @@ export default function App() {
       <aside className="sidebar">
         <div className="side-project">
           <div className="side-project-icon"><Icon name="folder" /></div>
-          <div><b>{project.name}</b><small>{project.kind}</small></div>
+          <div className="side-project-copy"><b title={project.name}>{project.name}</b><small>{project.kind}</small></div>
         </div>
-        <div className="side-tools"><Pill tone="green">{project.branch || "无 Git"}</Pill><Pill>profile · {project.profile}</Pill><button className="side-open" onClick={() => { setProject(null); setOpenError(""); }} title="切换工程"><Icon name="folder" /></button></div>
+        <div className="side-tools"><Pill tone="green">{project.branch || "无 Git"}</Pill><Pill>profile · {project.profile}</Pill><button className="side-open" aria-label="切换工程" onClick={() => { setProject(null); setOpenError(""); }} title="切换工程"><Icon name="folder" /></button></div>
         <div className="side-section-head"><span>任务</span><span className="count">{tasks.length}</span></div>
         <div className="task-list">
           {tasks.length === 0 && <div className="empty-hint">还没有任务主题。<br />先写一个主题，再与总管对接。</div>}
@@ -817,7 +1050,7 @@ export default function App() {
           </button>)}
         </div>
         <button className="inspect-btn" disabled={!selectedTask || !team.managerMemberId} onClick={() => { const manager = team.members.find((m) => m.id === team.managerMemberId); if (manager) void openManagerChat(manager); }}><span><Icon name="dot" />与总管对接</span><Icon name="arrow" /></button>
-        <div className="side-foot"><span><i className="live-dot" /> Local runtime</span><span>v0.2 team</span></div>
+        <div className="side-foot"><span><i className="live-dot" /> Local runtime</span><span>v0.2.1-beta</span></div>
       </aside>
 
       <main className="stage">
@@ -828,12 +1061,14 @@ export default function App() {
         {selectedSession ? <>
           <div className={`session-bar ${selectedSession.kind === "group" ? "group-bar" : ""}`}><MemberAvatar member={selectedMember} size={34} /><div><b>{selectedSession.kind === "group" ? "任务群聊" : selectedMember?.displayName || selectedAgent?.name || selectedSession.agentId}</b><small>{selectedSession.kind === "group" ? "总管理解并派工 · 各岗位成员在群里汇报进度 · 用户消息只由总管接收" : selectedSession.roleTitle ? `${selectedSession.roleTitle} · 员工专属工作记录，可直接私聊` : selectedAgent?.safety || "Agent worker"}</small></div>{running && <button className="stop-btn" onClick={cancel}><Icon name="stop" />停止</button>}</div>
           <div className="transcript" ref={transcriptRef}>
-            {eventsLoading ? <div className="transcript-empty"><span className="spinner" />正在读取会话日志…</div> : events.length === 0 ? <div className="transcript-empty"><div className="empty-orbit"><Mark /></div><h2>{selectedSession.kind === "group" ? "在任务群聊里对总管说明目标" : "员工专属工作记录"}</h2><p>{selectedSession.kind === "group" ? "你在群里说的话只有总管会接收。总管理解后决定叫哪些岗位，派出任务；成员在各自的专属会话里工作，并把关键进度、阻塞和结果汇报到这里。" : "这里记录该岗位成员在本次派工里的内部工作输出，也是你与该成员的私聊入口。消息直接送达这位成员，不进入群聊。"}</p>{selectedSession.kind === "group" && groupManagerReady && <button className="suggestion" onClick={() => setPrompt("请只读分析这个任务主题。先说明你需要哪些岗位参与、各自做什么，再按需派工；不要无谓拉入无关岗位。")}>填入群聊对接说明<Icon name="arrow" /></button>}</div> : events.map((e) => { const d = (e.data || {}) as { memberId?: string; workerId?: string; memberName?: string; roleTitle?: string; id?: string; status?: string }; const author = (d.memberId ? team.members.find((m) => m.id === d.memberId) : d.workerId ? team.members.find((m) => m.agentId === `remote:${d.workerId}`) : null) || (selectedSession.kind === "group" ? null : selectedMember); return <EventRow key={`${e.sessionId}-${e.seq}-${e.tsMs}`} event={e} agentName={author?.displayName || d.memberName || (selectedSession.kind === "group" ? (e.role === "assistant" ? "任务群聊成员" : "任务群聊") : selectedMember?.displayName || selectedAgent?.name || selectedSession.agentId)} member={author} planStatus={d.id ? planStatus[d.id] : undefined} roleName={(id) => team.roles.find((r) => r.id === id)?.shortTitle || id} onDecidePlan={decidePlan} onCancelPlan={cancelPlan} roles={team.roles} onReassignPlan={(id, idx, roleId) => { void reassignStep(id, idx, roleId); }} />; })}
+            {eventsLoading ? <div className="transcript-empty"><span className="spinner" />正在读取会话日志…</div> : events.length === 0 ? <div className="transcript-empty"><div className="empty-orbit"><Mark /></div><h2>{selectedSession.kind === "group" ? "在任务群聊里对总管说明目标" : "员工专属工作记录"}</h2><p>{selectedSession.kind === "group" ? "你在群里说的话只有总管会接收。总管理解后决定叫哪些岗位，派出任务；成员在各自的专属会话里工作，并把关键进度、阻塞和结果汇报到这里。" : "这里记录该岗位成员在本次派工里的内部工作输出，也是你与该成员的私聊入口。消息直接送达这位成员，不进入群聊。"}</p>{selectedSession.kind === "group" && groupManagerReady && <button className="suggestion" onClick={() => setPrompt("请只读分析这个任务主题。先说明你需要哪些岗位参与、各自做什么，再按需派工；不要无谓拉入无关岗位。")}>填入群聊对接说明<Icon name="arrow" /></button>}</div> : events.map((e) => { const d = (e.data || {}) as { memberId?: string; workerId?: string; memberName?: string; roleTitle?: string; id?: string; status?: string }; const author = (d.memberId ? team.members.find((m) => m.id === d.memberId) : d.workerId ? team.members.find((m) => m.agentId === `remote:${d.workerId}`) : null) || (selectedSession.kind === "group" ? null : selectedMember); return <EventRow key={`${e.sessionId}-${e.seq}-${e.tsMs}`} event={e} agentName={author?.displayName || d.memberName || (selectedSession.kind === "group" ? (e.role === "assistant" ? "任务群聊成员" : "任务群聊") : selectedMember?.displayName || selectedAgent?.name || selectedSession.agentId)} member={author} planStatus={d.id ? planStatus[d.id] : undefined} roleName={(id) => team.roles.find((r) => r.id === id)?.shortTitle || id} onDecidePlan={decidePlan} onCancelPlan={cancelPlan} roles={team.roles} projectRoot={project.root} onReassignPlan={(id, idx, roleId) => { void reassignStep(id, idx, roleId); }} onQuote={handleQuoteMessage} onCopy={handleCopyMessage} onForward={handleForwardMessage} forwardingSeq={forwardingSeq} />; })}
           </div>
           <div className="composer-wrap">
             <div className={`composer ${running ? "running" : ""}`}>
-              <textarea value={prompt} onChange={(e) => setPrompt(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void send(); } }} rows={3} placeholder={"/serial 串口 · /rtt 实时日志 · /build 编译 · /flash 烧录（直接在对话内打开，不发给模型）"} disabled={false} />
-              <div className="composer-bar"><div className="composer-meta"><Pill tone="green"><i className="live-dot" />{selectedSession.kind === "group" ? "群聊 · 只路由给总管" : selectedAgent?.safety || "只读"}</Pill><span>事件 {events.length} / 最近 1400</span><span>日志已落盘</span></div><button className="send-btn" disabled={running || groupSendBlocked || !prompt.trim() || sending} onClick={() => void send()}><Icon name="send" />{sending ? "发送中" : "发送"}</button></div>
+              {quote && <div className="composer-quote"><div className="composer-quote-head"><b>引用 {quote.author}</b><span>#{quote.seq} · {time(quote.tsMs)}</span><button type="button" onClick={() => setQuote(null)} aria-label="取消引用" title="取消引用">×</button></div><p>{quote.text.length > 240 ? `${quote.text.slice(0, 240)}…` : quote.text}</p></div>}
+              <textarea ref={promptRef} aria-label="消息输入框" value={prompt} onChange={(e) => updatePromptFromInput(e.target.value, e.target.selectionStart)} onKeyDown={(e) => { if (e.key === "Escape") { setMentionOpen(false); if (quote && !prompt) setQuote(null); } if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void send(); } }} rows={3} placeholder={selectedSession.kind === "group" ? "对总管下达任务，或输入 @ 提及成员/岗位；Enter 发送，Shift+Enter 换行" : "输入消息；引用、@提及或转发到工程吧；/serial /rtt /build /flash 为本地工具"} disabled={false} />
+              {mentionOpen && <div className="mention-pop" aria-label="提及成员或岗位"><div className="mention-head"><span>@ 提及成员 / 岗位</span><button type="button" onClick={() => setMentionOpen(false)} aria-label="关闭提及列表">×</button></div><div className="mention-list">{mentionNames.filter((n) => n.toLowerCase().includes(mentionQuery.toLowerCase())).slice(0, 12).map((name) => <button type="button" key={name} onMouseDown={(e) => e.preventDefault()} onClick={() => insertMention(name)}>@{name}</button>)}</div>{mentionNames.filter((n) => n.toLowerCase().includes(mentionQuery.toLowerCase())).length === 0 && <div className="mention-empty">没有匹配的成员或岗位</div>}</div>}
+              <div className="composer-bar"><div className="composer-meta"><Pill tone="green"><i className="live-dot" />{selectedSession.kind === "group" ? "群聊 · 只路由给总管" : selectedAgent?.safety || "只读"}</Pill><span>事件 {events.length} / 最近 1400</span><span>日志已落盘</span></div><div className="composer-actions"><button type="button" className="composer-tool" onClick={openMentionPicker} title="提及其他员工或岗位（消息里显示为 @名字）">@ 提及</button><button className="send-btn" disabled={running || groupSendBlocked || !prompt.trim() || sending} onClick={() => void send()}><Icon name="send" />{sending ? "发送中" : "发送"}</button></div></div>
             </div>
             <div className="composer-hint"><Icon name="shield" />{selectedSession.kind === "group" ? "群聊是任务协作大厅：用户消息只到总管；岗位成员在各自专属会话工作，并可把进度、阻塞和结果汇报到群里。" : "这是员工专属会话：内部工作记录与私聊都在这里，不向群聊广播；当前阶段只读。"}</div>
           </div>
@@ -842,28 +1077,31 @@ export default function App() {
 
       <aside className="context">
         <div className="context-head"><div><div className="section-kicker">PROJECT GRAPH</div><h3>工程卡</h3></div><span className="scan-time">{project.scanMs} ms</span></div>
+        {project.highlights && project.highlights.length > 0 && <div className="project-highlights"><div className="section-kicker">PROJECT PROFILE · 专属摘要</div>{project.highlights.map((h, i) => <div key={i} className="project-highlight">{h}</div>)}</div>}
         <div className="context-hero"><div className="hero-top"><span className="hero-glyph">{project.name.slice(0, 2).toUpperCase()}</span><div><b>{project.name}</b><small>{shortPath(project.root, 34)}</small></div></div><div className="hero-tags"><Pill tone="green"><Icon name="branch" />{project.branch || "no git"}</Pill><span className="mono head">{project.head || "—"}</span></div></div>
-        <Section title="能力地图" count={project.capabilities.length}><div className="cap-grid">{project.capabilities.map((c) => <button type="button" key={c} title="点击在对话内打开对应工具" className={`cap ${["tests", "cmake-presets", "project-policy"].includes(c) ? "strong" : ""} ${activeCapability === c ? "active" : ""}`} onClick={() => void activateCapability(c)}>{CAP_LABELS[c] || c}</button>)}</div></Section>
+        <Section title="能力地图" count={project.capabilities.length}><div className="cap-grid">{project.capabilities.map((c) => <button type="button" key={c} title="点击在对话内打开对应工具" className={`cap ${["tests", "cmake-presets", "project-policy"].includes(c) ? "strong" : ""} ${activeCapability === c ? "active" : ""}`} onClick={() => void activateCapability(c)}>{capLabel(c)}</button>)}</div></Section>
         {project.profiles.length > 0 && <Section title="构建 Profile" count={project.profiles.length}><div className="profile-list">{project.profiles.map((p) => <button type="button" key={p.name} title={`点击在对话内打开 ${p.name} 编译面板`} className={p.name === (activeProfile === null ? project.profile : activeProfile) ? "active" : ""} onClick={() => void activateProfile(p)}>{p.name}<small>{p.source}</small></button>)}</div></Section>}
         {project.warnings.length > 0 && <div className="warnings"><div className="section-kicker">ATTENTION</div>{project.warnings.map((w) => <div key={w} className="warning"><Icon name="shield" /><span>{w}</span></div>)}</div>}
         <Section title="只读导入 · 任务" count={project.importedTasks.length}>{project.importedTasks.length === 0 ? <div className="panel-empty">未发现已知格式的任务卡</div> : project.importedTasks.slice(0, 4).map((t) => <button type="button" title="点击查看导入任务详情" className="imported-task" key={t.id} onClick={() => void activateImportedTask(t as { title?: string; id?: string; scope?: string; status?: string; goal?: string; verification?: string[]; next?: string })}><div><b>{t.title || t.id}</b><small>{t.id} · {t.scope} · {t.status}</small></div><span className={`legacy-status ${t.status}`}>{t.status}</span></button>)}</Section>
         {project.importedContracts.length > 0 && <Section title="Change Contracts" count={project.importedContracts.length}>{project.importedContracts.slice(0, 3).map((c) => <div className="contract-card" key={c.id}><div><b>{c.id}</b><Pill tone={c.risk === "high" ? "red" : "amber"}>{c.risk}</Pill></div><p>{c.goal}</p><small>{c.allowedFiles} 个允许文件{c.acceptance ? ` · ${c.acceptance}` : ""}</small></div>)}</Section>}
-        <Section title="权威入口" count={project.docs.length}><div className="docs">{project.docs.slice(0, 7).map((d) => <button type="button" key={d} title="点击在对话中只读预览" className={activeDoc === d ? "active" : ""} onClick={() => void activateDoc(d)}><Icon name="evidence" /><span>{d}</span></button>)}</div></Section>
+        <Section title="权威入口" count={project.docs.length}><div className="docs">{project.docs.slice(0, 10).map((d) => <button type="button" key={d} title="点击在对话中只读预览" className={activeDoc === d ? "active" : ""} onClick={() => void activateDoc(d)}><Icon name="evidence" /><span>{d}</span></button>)}</div></Section>
         <div className="context-foot"><span>{project.skillCount} 个项目技能</span><span>scanned {time(project.scannedAt)}</span></div>
       </aside>
       {modal && <TaskModal onClose={() => setModal(false)} onCreate={createTaskAndSession} />}
       {workspaceOpen && selectedTask && <WorkspaceModal task={selectedTask} onClose={() => setWorkspaceOpen(false)} onChanged={(updated) => { setTasks((prev) => prev.map((t) => t.id === updated.id ? updated : t)); }} onToast={(text) => setToast({ kind: "info", text })} />}
-      {toast && <div className={`toast ${toast.kind}`}>{toast.text}</div>}
+      {toast && <div role="status" aria-live="polite" className={`toast ${toast.kind}`}>{toast.text}</div>}
     </div>
   );
 }
 
 function Rail({ view, setView }: { view: View; setView: (v: View) => void }) {
   return <nav className="rail">
-    <button className="brand-btn" onClick={() => setView("workbench")} title="KittyBro Workbench"><Mark /></button>
+    <button className="brand-btn" onClick={() => setView("office")} title="KittyBro 公司大厅"><Mark /></button>
     <div className="rail-nav">
-      <button className={view === "workbench" ? "active" : ""} onClick={() => setView("workbench")}><Icon name="grid" /><span>工作台</span></button>
-      <button className={view === "team" ? "active" : ""} onClick={() => setView("team")}><Icon name="team" /><span>团队</span></button>
+      <button className={view === "office" ? "active" : ""} onClick={() => setView("office")}><Icon name="home" /><span>公司</span></button>
+      <button className={view === "workbench" ? "active" : ""} onClick={() => setView("workbench")}><Icon name="grid" /><span>工位终端</span></button>
+      <button className={view === "team" ? "active" : ""} onClick={() => setView("team")}><Icon name="team" /><span>招聘</span></button>
+      <button className={view === "memory" ? "active" : ""} onClick={() => setView("memory")}><Icon name="evidence" /><span>工程吧</span></button>
       <button className="locked" title="Evidence workbench · next milestone"><Icon name="evidence" /><span>证据</span><i>next</i></button>
     </div>
     <div className="rail-bottom"><button title="Local runtime"><Icon name="settings" /><span>本地</span></button></div>

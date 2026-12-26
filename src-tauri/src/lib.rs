@@ -1,6 +1,8 @@
 mod commands;
 mod core;
+mod auto_runner;
 mod embedded;
+mod memory;
 mod models;
 mod project;
 pub mod sandbox;
@@ -31,6 +33,20 @@ pub fn clean_path(path: &Path) -> String {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::DragDrop(drag) = event {
+                match drag {
+                    tauri::DragDropEvent::Enter { .. } | tauri::DragDropEvent::Over { .. } => { let _ = window.emit("kittybro://project-drag", true); }
+                    tauri::DragDropEvent::Leave => { let _ = window.emit("kittybro://project-drag", false); }
+                    tauri::DragDropEvent::Drop { paths, .. } => {
+                        let _ = window.emit("kittybro://project-drag", false);
+                        let list: Vec<String> = paths.iter().map(|p| p.to_string_lossy().to_string()).collect();
+                        let _ = window.emit("kittybro://project-drop", list);
+                    }
+                    _ => {}
+                }
+            }
+        })
         .setup(|app| {
             let data_dir = std::env::var("KITTYBRO_DATA_DIR")
                 .map(PathBuf::from)
@@ -46,6 +62,7 @@ pub fn run() {
             tauri::async_runtime::block_on(core.ensure_tool_members(&builtin_profiles));
             app.manage(AppState { core: core.clone(), embedded_runtime: Arc::new(crate::embedded::EmbeddedRuntime::new(core.data_dir.join("captures"))) });
             gateway::spawn_watcher(core.clone());
+            auto_runner::spawn(core.clone());
 
             let mut receiver = core.subscribe();
             let handle = app.handle().clone();
@@ -102,6 +119,8 @@ pub fn run() {
             commands::cancel_session,
             commands::list_events,
             commands::create_pairing_invite,
+            commands::pairing_invite_status,
+            commands::remove_member,
             commands::list_team,
             commands::update_member_identity,
             commands::assign_member_role,
@@ -128,6 +147,10 @@ pub fn run() {
             commands::panel_close,
             commands::run_project_command,
             commands::read_project_text_file,
+            commands::memory_call,
+            commands::read_project_image,
+            commands::pick_project_folder,
+            commands::copy_to_clipboard,
         ])
         .run(tauri::generate_context!())
         .expect("failed to start KittyBro");
@@ -329,7 +352,14 @@ mod tests {
         assert!(after_roles.members.iter().any(|m| m.role_id.as_deref() == Some(custom.id.as_str()) && m.agent_id.starts_with("builtin:")));
         let assigned = core.replace_role_agent(&custom.id, "member-demo").await.unwrap();
         assert_eq!(assigned.role_id.as_deref(), Some(custom.id.as_str()));
-        assert!(core.replace_role_agent("firmware_bsp", "member-demo").await.unwrap_err().contains("其他岗位"));
+        let moved = core.replace_role_agent("firmware_bsp", "member-demo").await.unwrap();
+        assert_eq!(moved.role_id.as_deref(), Some("firmware_bsp"), "an assigned member should be transferable to another role");
+        let after_move = core.team_view().await;
+        assert!(after_move.members.iter().all(|m| m.role_id.as_deref() != Some(custom.id.as_str())), "moving the member should release the previous role");
+        if let Some(manager_id) = after_move.manager_member_id.as_deref() {
+            let manager_transfer = core.replace_role_agent(&custom.id, manager_id).await.unwrap_err();
+            assert!(manager_transfer.contains("当前总管不能直接调离"), "manager must hand over before transfer: {manager_transfer}");
+        }
         let reopened = core::Core::new(data).await.unwrap();
         assert!(reopened.team_view().await.roles.iter().any(|r| r.id == custom.id), "custom role should persist");
     }
@@ -614,6 +644,13 @@ mod tests {
         let accepted = core.review_task(&task.id, "accepted", "证据在当前冻结提交上通过").await.unwrap();
         assert_eq!(accepted.review_status.as_deref(), Some("accepted"));
         assert_eq!(accepted.review_note.as_deref(), Some("证据在当前冻结提交上通过"));
+        let memory_drafts = core.memory.dispatch("list_threads", &serde_json::json!({"root": accepted.project_root, "scope": "project", "status": "draft"})).unwrap();
+        let draft_thread = memory_drafts["threads"].as_array().unwrap().iter().find(|t| t["sourceKind"] == "task_accept" && t["sourceRef"] == task.id).expect("accepted task should auto-create a draft forum thread");
+        let draft_detail = core.memory.dispatch("get_thread", &serde_json::json!({"thread_id": draft_thread["id"]})).unwrap();
+        let draft_fact = draft_detail["facts"].as_array().unwrap().first().expect("auto draft should contain a draft fact");
+        assert_eq!(draft_fact["status"], "draft", "human acceptance must not auto-verify a reusable fact");
+        let evidence_kinds: Vec<&str> = draft_fact["evidence"].as_array().unwrap().iter().filter_map(|e| e["kind"].as_str()).collect();
+        assert!(evidence_kinds.contains(&"task") && evidence_kinds.contains(&"commit") && evidence_kinds.contains(&"verdict"), "auto draft should link task/commit/verdict evidence: {evidence_kinds:?}");
         let published = core.publish_accepted_branch(&task.id, "kittybro/test-review").await.unwrap();
         assert_eq!(published.review_branch.as_deref(), Some("kittybro/test-review"));
         let branch_out = std::process::Command::new("git").arg("-C").arg(&repo).args(["rev-parse", "refs/heads/kittybro/test-review"]).output().unwrap();

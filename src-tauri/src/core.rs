@@ -4,10 +4,11 @@ use crate::models::{
 };
 use crate::gateway::RemoteWorker;
 use crate::project;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 use tokio::fs::{File, OpenOptions};
 use tokio::io::AsyncWriteExt;
 use tokio::sync::{broadcast, watch, Mutex, RwLock};
@@ -31,7 +32,9 @@ pub struct Core {
     plan_lock: Mutex<()>,
     verdicts: RwLock<Vec<VerifierVerdict>>,
     self_ref: std::sync::OnceLock<std::sync::Weak<Core>>,
-    embedded_context_cache: RwLock<HashMap<String, String>>,
+    embedded_context_cache: RwLock<HashMap<String, (String, Instant, bool)>>,
+    embedded_context_pending: Mutex<HashSet<String>>,
+    pub memory: Arc<crate::memory::MemoryStore>,
 }
 
 impl Core {
@@ -151,6 +154,7 @@ impl Core {
             }
         }
         let (events_tx, _) = broadcast::channel(4096);
+        let memory = Arc::new(crate::memory::MemoryStore::open(data_dir.join("memory.db"))?);
         let core = Arc::new(Self {
             data_dir,
             events_tx,
@@ -171,6 +175,8 @@ impl Core {
             verdicts: RwLock::new(verdicts),
             self_ref: std::sync::OnceLock::new(),
             embedded_context_cache: RwLock::new(HashMap::new()),
+            embedded_context_pending: Mutex::new(HashSet::new()),
+            memory,
         });
         let _ = core.self_ref.set(Arc::downgrade(&core));
         core.ensure_group_sessions().await;
@@ -182,14 +188,59 @@ impl Core {
         format!("{prefix}-{:x}-{n:x}", crate::now_ms())
     }
 
-    pub async fn embedded_context_brief(&self, project_root: &str) -> Option<String> {
-        if let Some(hit) = self.embedded_context_cache.read().await.get(project_root).cloned() { return Some(hit); }
+    async fn schedule_embedded_refresh(&self, project_root: &str) {
+        {
+            let mut pending = self.embedded_context_pending.lock().await;
+            if !pending.insert(project_root.to_string()) { return; }
+        }
+        let Some(core) = self.self_ref.get().and_then(|weak| weak.upgrade()) else {
+            self.embedded_context_pending.lock().await.remove(project_root);
+            return;
+        };
         let root = project_root.to_string();
-        let result = tokio::task::spawn_blocking(move || crate::embedded::context_brief(&root)).await.ok().and_then(|r| r.ok());
-        if let Some(text) = result {
-            self.embedded_context_cache.write().await.insert(project_root.to_string(), text.clone());
-            Some(text)
-        } else { None }
+        tokio::spawn(async move {
+            let worker_root = root.clone();
+            let result = tokio::task::spawn_blocking(move || crate::embedded::context_brief(&worker_root)).await.ok().and_then(|r| r.ok());
+            if let Some(text) = result {
+                core.embedded_context_cache.write().await.insert(root.clone(), (text, Instant::now(), true));
+            }
+            core.embedded_context_pending.lock().await.remove(&root);
+        });
+    }
+
+    /// 首轮只注入快速静态上下文（~0.5s），工具链/固件/构建摘要由后台预热后自动升级；
+    /// 缓存 180s 过期后采用 stale-while-revalidate，不让总管/岗位派工被探测进程阻塞。
+    pub async fn embedded_context_brief(&self, project_root: &str) -> Option<String> {
+        const TTL: Duration = Duration::from_secs(180);
+        let existing = self.embedded_context_cache.read().await.get(project_root).cloned();
+        if let Some((text, at, enhanced)) = existing {
+            if at.elapsed() >= TTL || !enhanced {
+                self.schedule_embedded_refresh(project_root).await;
+            }
+            return Some(text);
+        }
+        let root = project_root.to_string();
+        let fast = tokio::task::spawn_blocking(move || crate::embedded::context_brief_fast(&root)).await.ok().and_then(|r| r.ok());
+        if let Some(text) = fast {
+            self.embedded_context_cache.write().await.insert(project_root.to_string(), (text.clone(), Instant::now(), false));
+            self.schedule_embedded_refresh(project_root).await;
+            return Some(text);
+        }
+        let root = project_root.to_string();
+        let full = tokio::task::spawn_blocking(move || crate::embedded::context_brief(&root)).await.ok().and_then(|r| r.ok());
+        if let Some(text) = &full {
+            self.embedded_context_cache.write().await.insert(project_root.to_string(), (text.clone(), Instant::now(), true));
+        }
+        full
+    }
+
+    /// Frozen per-session/task working memory. Writes during the session are
+    /// persisted immediately but do not alter this snapshot; the next session
+    /// or task dispatch captures the new version.
+    pub async fn memory_brief_for_session(&self, snapshot_key: &str, project_root: &str, role_id: Option<&str>) -> String {
+        let memory = self.memory.clone();
+        let key = snapshot_key.to_string(); let root = project_root.to_string(); let role = role_id.map(|s| s.to_string());
+        tokio::task::spawn_blocking(move || memory.frozen_brief(&key, &root, role.as_deref()).unwrap_or_default()).await.unwrap_or_default()
     }
 
     pub async fn embedded_project_context(&self, project_root: &str) -> Result<serde_json::Value, String> {
@@ -709,6 +760,13 @@ impl Core {
             t.clone()
         };
         self.persist_tasks().await;
+        if decision == "accepted" {
+            let pass = self.verdicts.read().await.iter().find(|v| v.task_id == task_id && Some(&v.commit_sha) == task.frozen_commit.as_ref() && v.outcome == "pass").cloned();
+            let evidence_ids = pass.as_ref().map(|v| v.evidence_ids.clone()).unwrap_or_default();
+            let summary = pass.as_ref().map(|v| format!("{}：{}", v.outcome.to_uppercase(), v.summary));
+            let memory = self.memory.clone(); let accepted_task = updated.clone();
+            let _ = tokio::task::spawn_blocking(move || { let _ = memory.auto_draft_task(&accepted_task, summary.as_deref(), &evidence_ids); }).await;
+        }
         self.emit_event("*", "task.review.updated", Some("system"), Some(format!("用户人审结论：{} · 任务《{}》{}", decision, updated.title, if decision == "accepted" { "（仅记录接受冻结产物，不自动合并主分支）" } else { "（退回修改，未合并）" })), Some(serde_json::to_value(&updated).map_err(|e| e.to_string())?)).await;
         Ok(updated)
     }
@@ -1381,7 +1439,7 @@ impl Core {
         let placeholder = default_role_member(&role_clone, index);
         self.members.write().await.push(placeholder);
         self.persist_members().await;
-        self.emit_event("*", "team.member.updated", Some("system"), Some(format!("用户新增岗位：{}（默认内置模板成员，可在 Team 更换 Agent）", role_clone.title)), None).await;
+        self.emit_event("*", "team.member.updated", Some("system"), Some(format!("用户新增岗位：{}（默认内置模板成员，可在 Team 让已招聘 Agent 应聘）", role_clone.title)), None).await;
         Ok(role_clone)
     }
 
@@ -1390,10 +1448,10 @@ impl Core {
         let mut members = self.members.write().await;
         let new_member = members.iter().find(|m| m.id == member_id).cloned().ok_or("候选 Agent 成员不存在")?;
         if new_member.agent_id.starts_with("builtin:") {
-            return Err("内置模板占位成员不能充当其他岗位的候选 Agent；请选择已接入的真实 Agent".into());
+            return Err("内置模板占位成员不能充当其他岗位的候选 Agent；请选择已招聘的真实 Agent".into());
         }
-        if new_member.role_id.as_deref().is_some_and(|current| current != role_id) {
-            return Err("该 Agent 当前已担任其他岗位；请先将那个岗位替换为待命成员".into());
+        if new_member.role_id.as_deref() == Some("chief_of_staff") && role_id != "chief_of_staff" {
+            return Err("当前总管不能直接调离：请先让另一位 Agent 应聘总管岗位接任，再将原总管调到其他岗位".into());
         }
         if new_member.role_id.as_deref() == Some(role_id) {
             return Ok(new_member);
@@ -1430,6 +1488,27 @@ impl Core {
         }
         self.emit_event("*", "team.member.updated", Some("system"), Some(format!("{} 现在担任 {}", updated.display_name, role.short_title)), None).await;
         Ok(updated)
+    }
+
+    /// Fire an externally recruited Agent. Only remote-copy members are
+    /// removable; builtin templates and managed adapters stay. The current
+    /// chief_of_staff must first be replaced so new tasks always have a manager.
+    pub async fn remove_member(&self, member_id: &str) -> Result<serde_json::Value, String> {
+        let member = self.members.read().await.iter().find(|m| m.id == member_id).cloned().ok_or("要开除的成员不存在")?;
+        if !member.agent_id.starts_with("remote:") || member.connection_mode != "remote-copy" {
+            return Err("只能开除通过招聘入职的外部 Agent；内置模板与受管适配器不可开除".into());
+        }
+        if member.role_id.as_deref() == Some("chief_of_staff") {
+            return Err("当前总管不能直接开除：请先在总管卡片点击“应聘”让另一位 Agent 接任，再开除".into());
+        }
+        let worker_id = member.agent_id.strip_prefix("remote:").unwrap_or("").to_string();
+        if worker_id.is_empty() { return Err("远程 Agent 缺少 worker 标识".into()); }
+        crate::gateway::revoke_worker(&self.data_dir, &worker_id)?;
+        { let mut members = self.members.write().await; members.retain(|m| m.id != member_id); }
+        { let mut workers = self.remote_workers.write().await; workers.retain(|w| w.worker_id != worker_id); }
+        self.persist_members().await;
+        self.emit_event("*", "team.member.removed", Some("system"), Some(format!("{} 已离职：招聘凭证已撤销，未完成的工作不再路由给它", member.display_name)), Some(serde_json::json!({"memberId": member_id, "workerId": worker_id}))).await;
+        Ok(serde_json::json!({"ok": true, "removedMemberId": member_id, "workerId": worker_id, "displayName": member.display_name}))
     }
 
     pub async fn apply_member_identity_by_worker(&self, worker_id: &str, data: &serde_json::Value) -> Result<TeamMember, String> {
@@ -1502,7 +1581,7 @@ impl Core {
                 return Err("方案步骤不能派给总管岗位".into());
             }
             if !members.iter().any(|m| m.role_id.as_deref() == Some(role_id) && m.connection_mode == "remote-copy" && m.agent_id != format!("remote:{worker_id}")) {
-                return Err(format!("岗位“{}”目前没有可通过文件邮箱派工的真实外部 Agent；请先在 Team 更换/接入", role.short_title));
+                return Err(format!("岗位“{}”目前没有可通过文件邮箱派工的真实外部 Agent；请先在 Team 招聘并让 Agent 应聘", role.short_title));
             }
             let depends_on: Vec<usize> = raw.get("dependsOn").and_then(|v| v.as_array()).map(|arr| arr.iter().filter_map(|v| v.as_u64().map(|n| n as usize)).collect()).unwrap_or_default();
             if depends_on.iter().any(|&d| d >= raw_steps.len() || d == step_index) {
@@ -1810,9 +1889,9 @@ impl Core {
         }
         .ok_or_else(|| {
             if role_id == "verification" {
-                "缺少独立验证工程师：请用户在 Team 中任命另一个已接入成员担任该岗位".to_string()
+                "缺少独立验证工程师：请用户在 Team 中让另一个已招聘成员应聘该岗位".to_string()
             } else {
-                format!("岗位“{}”目前没有在岗且可通过文件邮箱接收任务的外部成员；请总管升级给用户任命/接入", template.short_title)
+                format!("岗位“{}”目前没有在岗且可通过文件邮箱接收任务的外部成员；请总管升级给用户招聘/任命", template.short_title)
             }
         })?;
 
@@ -1877,8 +1956,9 @@ impl Core {
             "当前为只读契约：不要修改任何文件、不要构建/烧录或操作硬件，除非用户在任务中另行明确授权。".to_string()
         };
         let embedded_brief = self.embedded_context_brief(&task.project_root).await.unwrap_or_else(|| "【KittyBro 嵌入式核心上下文】sidecar/Node.js 当前不可用，未注入静态嵌入式上下文；不要假装已读取。".into());
+        let memory_brief = self.memory_brief_for_session(&format!("{}:{}", session.id, task.id), &task.project_root, Some(&template.id)).await;
         let prompt = format!(
-            "【KittyBro 总管派工】\n所属任务主题：{}\n任务群聊会话：{}\n具体任务：{}\n角色：{}（{}）\n目标：{}\n{}\n{}\n工作模式：{}\n本会话可持续工作，Core 不设墙钟超时或自动关闭；如遇阻塞请向任务群聊汇报。工作过程写入当前专属会话；关键进度请用 `kittybro-agent progress --session {} --text \"...\" --kind progress|blocker|question|result` 向任务群聊汇报；最终用 reply 回传当前专属会话，并用 done 报告 succeeded/failed/cancelled（完成摘要会由 Core 汇报到任务群聊）。\n请严格在用户任命的岗位职责内工作。\n\n{}\n\n{}",
+            "【KittyBro 总管派工】\n所属任务主题：{}\n任务群聊会话：{}\n具体任务：{}\n角色：{}（{}）\n目标：{}\n{}\n{}\n工作模式：{}\n本会话可持续工作，Core 不设墙钟超时或自动关闭；如遇阻塞请向任务群聊汇报。工作过程写入当前专属会话；关键进度请用 `kittybro-agent progress --session {} --text \"...\" --kind progress|blocker|question|result` 向任务群聊汇报；最终用 reply 回传当前专属会话，并用 done 报告 succeeded/failed/cancelled（完成摘要会由 Core 汇报到任务群聊）。\n请严格在用户任命的岗位职责内工作。\n\n{}\n\n{}\n\n{}",
             task.title,
             group_id,
             title,
@@ -1890,6 +1970,7 @@ impl Core {
             mode_clause,
             group_id,
             embedded_brief,
+            memory_brief,
             crate::skills::worker_brief(&self.data_dir)
         );
         if target.agent_id == "claude-managed-write" {

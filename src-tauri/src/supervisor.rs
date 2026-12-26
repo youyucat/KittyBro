@@ -87,9 +87,10 @@ pub async fn profiles_for(core: &Arc<Core>) -> Vec<AgentProfile> {
             description: {
                 let age = crate::now_ms().saturating_sub(worker.last_seen_at) / 1000;
                 let seen = if age < 2 { "刚刚".to_string() } else { format!("{age} 秒前") };
-                format!(
-                    "通过复制指令接入的外部 Agent，最近活动：{seen}。由用户自己的 Agent 进程运行，KittyBro 不托管其权限。"
-                )
+                let auto = crate::auto_runner::capability_label(&worker.tool)
+                    .map(|label| format!("Core 已识别该工具：有新任务时会自动唤起 {label} 无界面 CLI 拉取并真实回复。"))
+                    .unwrap_or_else(|| "Core 尚未识别该工具的无界面 CLI，任务会持久保留在收件箱，等待其主动 inbox 拉取。".to_string());
+                format!("通过复制指令接入的外部 Agent，最近活动：{seen}。{auto} 该成员由用户自己的 Agent 账号运行，KittyBro 不托管其权限。")
             },
             safety: "外部自管 · 只读约定".into(),
         });
@@ -129,10 +130,12 @@ pub async fn send_message(core: Arc<Core>, input: SendMessageInput) -> Result<()
         }
         core.emit_event(&session.id, "user.message", Some("user"), Some(text.to_string()), None).await;
         let embedded_brief = core.embedded_context_brief(&session.project_root).await.unwrap_or_default();
+        let snapshot_key = format!("{}:{}", session.id, session.task_id.as_deref().unwrap_or("session"));
+        let memory_brief = core.memory_brief_for_session(&snapshot_key, &session.project_root, session.role_id.as_deref()).await;
         let outbound = if session.kind.as_deref() == Some("group") {
-            format!("{}\n\n{}\n\n【用户在任务群聊中的目标/回复】\n{text}", crate::skills::manager_brief(&core.data_dir), embedded_brief)
+            format!("{}\n\n{}\n\n{}\n\n【用户在任务群聊中的目标/回复】\n{text}", crate::skills::manager_brief(&core.data_dir), memory_brief, embedded_brief)
         } else {
-            format!("【用户私聊 / 工作补充 · 继续遵守已安装的团队协作技能】\n\n{embedded_brief}\n\n{text}")
+            format!("【用户私聊 / 工作补充 · 继续遵守已安装的团队协作技能】\n\n{memory_brief}\n\n{embedded_brief}\n\n{text}")
         };
         gateway::enqueue_message(&core, worker_id, &session.id, &outbound)?;
         core.update_session(&session.id, "running").await?;
@@ -140,8 +143,8 @@ pub async fn send_message(core: Arc<Core>, input: SendMessageInput) -> Result<()
             &session.id,
             "agent.status",
             Some("system"),
-            Some("消息已放入外部 Agent 收件箱；等待它在自己的对话中运行 inbox 拉取。".into()),
-            Some(json!({"workerId": worker_id})),
+            Some("消息已持久化到外部 Agent 收件箱；Core 将自动唤起受支持的外部 Agent，未配置自动唤起的工具仍可手动运行 inbox 拉取。".into()),
+            Some(json!({"workerId": worker_id, "autoWake": true})),
         )
         .await;
         return Ok(());

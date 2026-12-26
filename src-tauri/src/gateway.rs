@@ -176,7 +176,7 @@ pub async fn create_invite(
         quote(&cli), quote(&data_dir), quote(&code), quote(&worker_name), quote(&tool_name)
     );
     let prompt = format!(
-        "你是 KittyBro Embedded ADE 的外部 Agent Worker。请在终端中执行下面这条接入命令（使用你的 Shell/终端工具实际执行，不要只复述）：\n\n{command}\n\n这条指令 10 分钟内有效、只能使用一次。成功后终端会返回 workerId、token 和下一步命令，请保留在当前对话中。收到 KittyBro 消息后，用返回的 inbox 命令读取，完成工作后用 reply 回传，并用 done 报告结果。当前是只读分析契约：不要修改项目、运行构建/烧录或操作硬件；如用户另行授权，以用户要求为准。连接失败时，请把终端错误原样反馈给用户。"
+        "你是 KittyBro Embedded ADE 的外部 Agent Worker。请在终端中执行下面这条接入命令（使用你的 Shell/终端工具实际执行，不要只复述）：\n\n{command}\n\n这条指令 10 分钟内有效、只能使用一次。成功后终端会返回 workerId、token 和下一步命令，请保留在当前对话中。KittyBro Core 会自动唤起已识别的 DSH / WorkBuddy / ZCode 无界面 CLI 处理新任务；你的会话也可以随时用返回的 inbox 命令读取，完成工作后用 reply 回传，并用 done 报告结果。收件箱消息会持久保留，不会在几秒内过期。当前是只读分析契约：不要修改项目、运行构建/烧录或操作硬件；如用户另行授权，以用户要求为准。连接失败时，请把终端错误原样反馈给用户。"
     );
     Ok(PairingInvite {
         code,
@@ -189,6 +189,58 @@ pub async fn create_invite(
         prompt,
         scope: "read_only_contract".into(),
     })
+}
+
+/// Pollable status for a recruitment invite: pending -> connected (worker
+/// saved) or expired. Never returns the worker token.
+pub async fn pairing_status(data_dir: &Path, code: &str) -> Result<serde_json::Value, String> {
+    let code = code.trim().to_uppercase();
+    if code.is_empty() { return Err("缺少招聘码".into()); }
+    let root = gateway_dir(data_dir);
+    let active = root.join("pairing").join(format!("{code}.json"));
+    let used = root.join("used").join(format!("{code}.json"));
+    let active_now = active.is_file();
+    let used_now = used.is_file();
+    let path = if active_now { active.clone() } else if used_now { used.clone() } else { return Ok(json!({"ok": true, "code": code, "status": "expired", "message": "招聘指令已过期、已使用或已撤销"})); };
+    let text = fs::read_to_string(&path).map_err(|e| e.to_string())?;
+    let pairing: PairingFile = serde_json::from_str(&text).map_err(|e| format!("招聘记录损坏：{e}"))?;
+    if active_now && crate::now_ms() > pairing.expires_at {
+        return Ok(json!({"ok": true, "code": code, "status": "expired", "workerName": pairing.worker_name, "toolName": pairing.tool_name, "expiresAt": pairing.expires_at, "message": "招聘码已过期，请重新生成"}));
+    }
+    if !used_now {
+        return Ok(json!({"ok": true, "code": code, "status": "pending", "workerName": pairing.worker_name, "toolName": pairing.tool_name, "expiresAt": pairing.expires_at, "message": "等候选 Agent 执行招聘指令"}));
+    }
+    let workers = all_workers(data_dir);
+    let worker = workers.into_iter().filter(|w| w.created_at >= pairing.created_at && w.name == pairing.worker_name && (w.tool == pairing.tool_name || pairing.tool_name.is_empty())).max_by_key(|w| w.created_at);
+    Ok(json!({
+        "ok": true, "code": code, "status": "connected", "workerName": worker.as_ref().map(|w| w.name.clone()).unwrap_or(pairing.worker_name),
+        "toolName": worker.as_ref().map(|w| w.tool.clone()).unwrap_or(pairing.tool_name), "workerId": worker.as_ref().map(|w| w.worker_id.clone()),
+        "workerStatus": worker.as_ref().map(|w| w.status.clone()), "connectedAt": worker.as_ref().map(|w| w.created_at), "expiresAt": pairing.expires_at, "message": "已到岗"
+    }))
+}
+
+/// Fire an externally recruited agent: revoke its worker token and archive its
+/// inbox. Built-in templates/managed adapters are never touched here.
+pub fn revoke_worker(data_dir: &Path, worker_id: &str) -> Result<(), String> {
+    let root = gateway_dir(data_dir);
+    let worker_file = root.join("workers").join(format!("{worker_id}.json"));
+    if worker_file.is_file() { fs::remove_file(&worker_file).map_err(|e| format!("撤销 worker 凭证失败：{e}"))?; }
+    let inbox = root.join("inbox").join(worker_id);
+    if inbox.is_dir() {
+        let fired = root.join("fired"); fs::create_dir_all(&fired).map_err(|e| e.to_string())?;
+        let dest = fired.join(worker_id);
+        if dest.exists() { let _ = fs::remove_dir_all(&dest); }
+        let _ = fs::rename(&inbox, &dest);
+    }
+    let control = root.join("control").join(worker_id);
+    if control.is_dir() { let fired_control = root.join("fired").join(format!("{worker_id}-control")); let _ = fs::rename(&control, fired_control); }
+    Ok(())
+}
+
+fn all_workers(data_dir: &Path) -> Vec<RemoteWorker> {
+    fs::read_dir(gateway_dir(data_dir).join("workers")).ok().into_iter().flatten().filter_map(Result::ok)
+        .filter_map(|e| fs::read_to_string(e.path()).ok())
+        .filter_map(|t| serde_json::from_str::<RemoteWorker>(&t).ok()).collect()
 }
 
 pub fn enqueue_message(core: &Core, worker_id: &str, session_id: &str, text: &str) -> Result<String, String> {
@@ -516,6 +568,7 @@ pub fn cli_main() -> Result<(), String> {
         "panel" => cli_panel(&args),
         "embedded-tool" => cli_embedded_tool(&args),
         "capture" => cli_capture(&args),
+        "memory" => cli_memory(&args),
         other => Err(format!("未知命令 {other}；运行 kittybro-agent help 查看用法")),
     }
 }
@@ -538,8 +591,9 @@ fn print_help() {
     println!("  rework  --data DIR --worker MANAGER --token TOKEN --session GROUP_SESSION --verdict VERDICT_ID --notes TEXT [--title TEXT]");
     println!("  reassign --data DIR --worker MANAGER --token TOKEN --session GROUP_SESSION --plan PLAN_ID --step INDEX_0_BASED --role ROLE_ID");
     println!("  panel   --data DIR --worker ID --token TOKEN --session SESSION --tool serial|rtt|build|flash|shell|info|file [--params JSON]");
-    println!("  embedded-tool --data DIR --worker ID --token TOKEN --command legacy-tools-list|legacy-tool-call|staticcheck|chips-lookup|fault-decode|calc|elf-inspect|... --project ROOT [--args JSON]");
+    println!("  embedded-tool --data DIR --worker ID --token TOKEN --command build-diagnose|legacy-tools-list|legacy-tool-call|staticcheck|chips-lookup|fault-decode|calc|elf-inspect|... --project ROOT [--args JSON]");
     println!("  capture --data DIR [--panel PANEL_KEY] [--tail LINES]   (只读实时串口采集文件，无需调用串口或模型)");
+    println!("  memory  --data DIR --action search|get|history|session_search|blocks|block_proposals|list_threads|get_thread|propose|propose_block --project ROOT [--query Q --fact-id F --session-id S --include-drafts --limit N --label L --content-file FILE --reason R --evidence kind::ref --args-file FILE|--args-stdin] [--worker ID --token TOKEN]");
 }
 
 fn load_worker(data_dir: &Path, worker_id: &str, token: &str) -> Result<RemoteWorker, String> {
@@ -598,13 +652,13 @@ fn cli_connect(args: &[String]) -> Result<(), String> {
         "tool": worker.tool,
         "scope": pairing.scope,
         "nextSteps": {
-            "inbox": format!("{} inbox {common} --wait 10", quote(&cli)),
+            "inbox": format!("{} inbox {common} --wait 60", quote(&cli)),
             "reply": format!("{} reply {common} --session <sessionId> --text \"<你的回复>\"", quote(&cli)),
             "done": format!("{} done {common} --session <sessionId> --outcome succeeded --summary \"<结论>\"", quote(&cli))
             ,"team": format!("{} team {common}", quote(&cli))
             ,"identity": format!("{} identity {common} --name \"<显示名>\" --emoji \"<一个 emoji>\"", quote(&cli))
         },
-        "guidance": "你是 KittyBro 的外部 Agent Worker。只有 inbox 返回 messages 时才有新任务；请执行只读分析，使用 reply 回传中间结论，最后用 done 报告结果。若用户在 KittyBro Team 中任命你为总管（Chief of Staff），可先运行 team 查看成员与岗位，再用 assign --session <总管会话> --role <岗位ID> --goal <目标> --reason <调度理由> 派工；只有 Core 校验通过的总管派工才会生效。当前为只读契约，不要修改工程、运行构建/烧录或操作硬件，除非用户另行明确授权。"
+        "guidance": "你是 KittyBro 的外部 Agent Worker。只有 inbox 返回 messages 时才有新任务；请执行只读分析，使用 reply 回传中间结论，最后用 done 报告结果。收件箱持久保留；Core 会自动唤起已识别的 DSH / WorkBuddy / ZCode 无界面 CLI，也可手动运行 inbox --wait 60 拉取，若被要求保持在线则循环等待直到收到取消请求。若用户在 KittyBro Team 中任命你为总管（Chief of Staff），可先运行 team 查看成员与岗位，再用 assign --session <总管会话> --role <岗位ID> --goal <目标> --reason <调度理由> 派工；只有 Core 校验通过的总管派工才会生效。当前为只读契约，不要修改工程、运行构建/烧录或操作硬件，除非用户另行明确授权。"
     });
     println!("{}", serde_json::to_string_pretty(&output).map_err(|e| e.to_string())?);
     Ok(())
@@ -889,10 +943,7 @@ fn cli_embedded_tool(args: &[String]) -> Result<(), String> {
     let token = require_arg(args, "--token")?;
     let command = require_arg(args, "--command")?;
     let _worker = load_worker(&data_dir, &worker_id, &token)?;
-    let mut payload: serde_json::Value = match arg(args, "--args") {
-        Some(text) if !text.trim().is_empty() => serde_json::from_str(&text).map_err(|e| format!("--args 需要合法 JSON：{e}"))?,
-        _ => json!({}),
-    };
+    let mut payload: serde_json::Value = load_cli_args(args)?;
     if let Some(project) = arg(args, "--project") {
         if let Some(obj) = payload.as_object_mut() {
             obj.entry("root").or_insert(json!(project));
@@ -901,6 +952,77 @@ fn cli_embedded_tool(args: &[String]) -> Result<(), String> {
         }
     }
     let result = crate::embedded::run_embedded_tool(&command, &payload)?;
+    println!("{}", serde_json::to_string_pretty(&result).map_err(|e| e.to_string())?);
+    Ok(())
+}
+
+fn load_cli_args(args: &[String]) -> Result<serde_json::Value, String> {
+    if let Some(file) = arg(args, "--args-file") {
+        let text = std::fs::read_to_string(&file).map_err(|e| format!("读取 --args-file 失败：{e}"))?;
+        return serde_json::from_str(&text).map_err(|e| format!("--args-file 需要合法 JSON：{e}"));
+    }
+    if args.iter().any(|a| a == "--args-stdin") {
+        use std::io::Read;
+        let mut text = String::new();
+        std::io::stdin().read_to_string(&mut text).map_err(|e| format!("读取 --args-stdin 失败：{e}"))?;
+        return serde_json::from_str(&text).map_err(|e| format!("--args-stdin 需要合法 JSON：{e}"));
+    }
+    match arg(args, "--args") {
+        Some(text) if !text.trim().is_empty() => serde_json::from_str(&text).map_err(|e| format!("--args 需要合法 JSON（PowerShell 建议用 --args-file 或结构化参数）：{e}")),
+        _ => Ok(json!({})),
+    }
+}
+
+fn cli_memory(args: &[String]) -> Result<(), String> {
+    let data_dir = PathBuf::from(require_arg(args, "--data")?);
+    let action = require_arg(args, "--action")?;
+    let mut payload: serde_json::Value = load_cli_args(args)?;
+    let Some(obj) = payload.as_object_mut() else { return Err("--args 必须是 JSON 对象".into()); };
+    if let Some(v) = arg(args, "--query") { obj.insert("query".into(), json!(v)); }
+    if let Some(v) = arg(args, "--fact-id") { obj.insert("fact_id".into(), json!(v)); }
+    if let Some(v) = arg(args, "--thread-id") { obj.insert("thread_id".into(), json!(v)); }
+    if let Some(v) = arg(args, "--session-id") { obj.insert("session_id".into(), json!(v)); }
+    if let Some(v) = arg(args, "--scope") { obj.insert("scope".into(), json!(v)); }
+    if let Some(v) = arg(args, "--temporal") { obj.insert("temporal".into(), json!(v)); }
+    if let Some(v) = arg(args, "--board") { obj.insert("board".into(), json!(v)); }
+    if let Some(v) = arg(args, "--title") { obj.insert("title".into(), json!(v)); }
+    if let Some(v) = arg(args, "--claim") { obj.insert("claim".into(), json!(v)); }
+    if let Some(v) = arg(args, "--label") { obj.insert("label".into(), json!(v)); }
+    if let Some(v) = arg(args, "--reason") { obj.insert("reason".into(), json!(v)); }
+    if let Some(v) = arg(args, "--content") { obj.insert("content".into(), json!(v)); }
+    if let Some(v) = arg(args, "--content-file") {
+        let text = std::fs::read_to_string(&v).map_err(|e| format!("读取 --content-file 失败：{e}"))?;
+        obj.insert("content".into(), json!(text));
+    }
+    if let Some(v) = arg(args, "--limit").and_then(|s| s.parse::<i64>().ok()) { obj.insert("limit".into(), json!(v)); }
+    if args.iter().any(|a| a == "--include-drafts") { obj.insert("include_drafts".into(), json!(true)); }
+    let mut evidence = Vec::new();
+    let mut i = 0;
+    while i + 1 < args.len() {
+        if args[i] == "--evidence" {
+            let raw = args[i + 1].as_str();
+            let (kind, reference) = raw.split_once("::").unwrap_or(("ref", raw));
+            evidence.push(json!({"kind": kind.trim(), "ref": reference.trim()}));
+            i += 2;
+        } else { i += 1; }
+    }
+    if !evidence.is_empty() { obj.insert("evidence_refs".into(), json!(evidence)); }
+    if let Some(project) = arg(args, "--project") { obj.entry("root").or_insert(json!(project)); }
+    let read_actions = ["search", "memory_search", "get", "memory_get", "history", "memory_history", "list_facts", "blocks", "block_proposals", "list_threads", "get_thread", "session_search"];
+    let write_actions = ["propose", "memory_propose", "propose_block", "memory_propose_block"];
+    if write_actions.contains(&action.as_str()) {
+        let worker_id = require_arg(args, "--worker")?;
+        let token = require_arg(args, "--token")?;
+        let _worker = load_worker(&data_dir, &worker_id, &token)?;
+        obj.insert("actor".into(), json!(format!("agent:{worker_id}")));
+        obj.insert("scope".into(), json!("project"));
+    } else if read_actions.contains(&action.as_str()) {
+        obj.entry("actor").or_insert(json!("agent:cli"));
+    } else {
+        return Err("kittybro-agent memory 只允许只读操作或 propose；回复/采纳/验证/提升为团队公共经验请在 KittyBro 工程吧中由人完成".into());
+    }
+    let store = crate::memory::MemoryStore::open(data_dir.join("memory.db"))?;
+    let result = store.dispatch(&action, &payload)?;
     println!("{}", serde_json::to_string_pretty(&result).map_err(|e| e.to_string())?);
     Ok(())
 }

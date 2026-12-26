@@ -223,6 +223,41 @@ kittybro-agent.exe propose --data DATA --worker MANAGER_ID --token TOKEN --sessi
 - 自动测试 14 项通过（embedded 测试新增 registry 数量 ≥17、chip_info 调用、diagnose_build 明确拒绝断言）。
 - 仍待适配的前版工具类别：其余 `tools.cjs` 基础文件/搜索/网页/记忆/plan、`tools-toolchain`、`tools-coding`、`tools-build`、`tools-firmware`、`tools-debug*/instruments/testplan`、`tools-bench/docs/git/knowledge/prepared/semantic/meta`，以及 `vendor/dsh-firmware` 的 STM32/ESP32 全套工具。下一步按依赖分批接入，不把缺失后端标成已完成。
 
+### 前版工具兼容注册表扩展（第三轮：34 项，28 可用、6 阻塞）
+
+- 新增迁入 `tools-toolchain.cjs`、`tools-firmware.cjs`、`tools-build.cjs`、`probe.cjs`、`ioc.cjs`、`schematic.cjs`、`facts.cjs`；registry 现在聚合 embedded(11)+deep(6)+toolchain(5)+firmware(6)+build(3) = 31 项。
+- 新增可用：`toolchain_doctor`（真实探测 43 项工具链，本机 13 可用）、`probe_list`（真实 serialport 枚举，本机 COM9/COM10；OpenOCD 可用、当前未检测到探针）、`target_info`/`target_memory`（OpenOCD 只读连接/内存读取，无探针时返回真实错误）、`firmware_doctor`（RM-JIT-C 工程真实 7 项检查通过，发现 `build_heavy_c/basic_framework.elf`）、`ioc_inspect`、`ioc_plan`（只读变更计划不落盘）、`schematic_review`、`build_plan`、`facts_read`。
+- 明确阻塞（不可冒充成功）：`diagnose_build`（旧构建运行器）、`register_read`（在线探针）、`flash_firmware`（旧烧录运行器/需人工确认）、`ioc_apply`/`ioc_restore`（写入 .ioc，须先接受管 worktree 与备份）、`facts_write`（写工程缓存）。
+- Core `embedded_context_brief` 自动追加：旧工具可用/阻塞清单、工具链体检（可用数/总数/关键工具名/建议缺口）、固件体检（status/pass/warn/fail/产物）、构建计划（config/command）。这些均进入总管与岗位派工 brief，不需要 AI 手动调用即可获知。
+- 调研结论与后续优先级见 `docs/EMBEDDED_CAPABILITY_RESEARCH.md`：前版 `tools*.cjs` 约 104 个工具；最大缺口依次是 RTT/探针在线会话、semantic/code_map、仪器/测试计划、写入型固件引擎。自动测试 15 项通过。
+- 新增 `semantic_query`、`impact_analysis`、`active_implementation`（前版 semindex/clangd 优先，缺 clangd/compile_commands 时明确 confidence=low 正则降级；索引元数据缓存移到用户数据目录，不污染工程源码树）。
+
+### 高频嵌入式体验强化（第三轮）
+
+- **编译失败首选**：`kittybro-agent embedded-tool ... --command build-diagnose --project ROOT`（默认自动用 `build_plan` 推断命令；可 `--args '{"command":"gcc -c src/main.c","timeoutMs":120000,"maxErrors":8}'`）。返回 `buildPassed/exitCode/timedOut/durationMs/summary/errors(含 category/file/line/hint)/outputTail/next`，最多 20 条错误、默认 8 条，超时 5s~300s 并杀进程树。支持 GCC/Clang/Keil/CMake/ld/ESP-IDF 常见日志格式。
+- 人类在 `/build` 面板运行命令失败时，同一张卡片自动用 `parse-build-log` 显示结构化诊断（不重复执行构建、不发给模型）。
+- **工具发现默认精简**：`legacy-tools-list` 返回 name/summary/args/required/available；需要完整 schema 才传 `full:true`。Core brief 只列高频精选工具和阻塞项，提示按问题选 1~2 个工具，避免上下文膨胀。
+- 自动测试 16 项通过（新增普通 GCC 工程故障/成功夹具、精简/完整 schema 断言）。
+- **软件性能优化**：Core 首次注入的嵌入式 brief 只同步做 `project-context`（约 0.5s），工具链/固件/构建计划摘要在后台预热后自动升级缓存；缓存 180s TTL，过期先返回旧值并后台刷新；同一工程刷新去重。`context_brief` 完整版三路诊断并发。`toolchain_doctor` 10 分钟磁盘缓存（`refresh:true` 强制重探测）。`build-diagnose` 输出新增 `firstCause`/`clusters`，多错误先看根因聚类。
+- **软件极限优化二**：`legacy-tools-list` 只用静态工厂元数据、不打开工程，实测 1531ms → ~110ms；前版项目工具链探测缓存 60s；Tauri 的纯静态/只读命令走常驻 warm sidecar，registry 60s 复用；`EmbeddedRuntime` 每会话独立锁，长时间静态探测不阻塞串口轮询；语义工具接入并走本地/低置信度降级。
+
+### 项目长期记忆与工程吧（AI 使用方式）
+
+- 工作记忆 blocks 自动注入：`user_profile`（全局 1600 字符）、`project_core`（当前工程 4000 字符）、`role:<roleId>`（岗位 1600 字符）。每会话/任务派工冻结快照；写入即落盘但当前快照不变；超限返回 `memory_full`，不静默截断。
+- 需要回忆工程经验时只用少量工具：
+  - `kittybro-agent memory --data DIR --action search --project ROOT --query 关键词 --limit 6`（默认只返回 verified + 当前有效；`--include-drafts` 才把草稿当线索；`--temporal history` 查历史；复杂参数用 `--args-file JSON` 或 `--args-stdin`）
+  - `memory get/history/list_facts` 查看单条证据和历史替代链。
+- 只有 `propose` 可写：必须带 `evidence_refs`，强制 project scope + `draft`；不能 verify、不能 reply/accept/promote（这些只能在工程吧由人完成）。AI 提议不得冒充已验证结论。
+- 事实检索默认包含当前工程 + 团队公共技术吧；用户偏好在工作记忆里。团队公共知识来自人工 `promote_thread` 审核后的概念化正文与已验证事实，不会自动从工程泄露。
+- 自动沉淀：用户人审 accepted 且 PASS 的任务由 Core 生成 draft 帖 + draft 事实（证据含 task/commit/verdict）；需要人工在工程吧补充后验证。
+- 详细数据模型、Tauri/CLI 接口和未实现边界见 `docs/MEMORY_SYSTEM.md`。
+- **session_search**：`kittybro-agent memory --data DIR --action session_search --query "HardFault" [--session-id ...] [--limit 8]` 只读；从 `<data>/logs/*.jsonl` 增量索引到 FTS5，返回真实消息片段（sessionId/seq/tsMs/kind/role/text/snippet），不做 LLM 摘要。`--args-file`/`--args-stdin` 可替代 `--args` 避免 PowerShell 引号问题。
+- 写入安全扫描与 stale：任何记忆写入命中提示注入/凭据/token/私钥/远程脚本/不可见 Unicode 会被 `memory_security_blocked` 拒绝；verified 事实的文件证据变化或 commit 不存在时由 `stale_check` 标 stale 并退出默认检索，人工重新 verify 后恢复。
+- 人工显式自动沉淀：`auto_draft_event`（仅 Tauri 人操作）支持 `build_diagnose`（必须 `build_passed:true`）、`capture`、`verdict`、`manual_evidence`，需 `source_ref`、title、claim、至少一条 evidence_refs；按来源去重；结果只进 draft。构建面板先失败后 exit 0、串口采集面板有日志时提供一键“沉淀为工程吧草稿”。
+- 文档/图片：Markdown 消息/帖子/文件预览由安全 React 渲染组件处理（HTML 不执行；链接白名单；代码块可复制；本地图片走 Tauri `read_project_image`，仅工程内 PNG/JPEG/GIF/WebP/BMP ≤6MB）；会话和工具卡动画遵守 reduced-motion。
+- **写工作记忆 blocks**：AI 用 `kittybro-agent memory --data DIR --action propose_block --project ROOT --worker ID --token TOKEN --label project_core --content-file core.md --reason "..." --evidence "session::S" [--evidence "file::path"]`（或 `propose_block` + `--args-file`）。AI 只能写 pending 提议，不可直接改 blocks；必须给 reason 与证据；超限 memory_full；人类在工程吧侧栏采纳/拒绝；`accept_block_proposal`/`reject_block_proposal` CLI 不允许调用。`user_profile` 也可提议（scope user）。
+- ESP-IDF 工作区：若根目录下有多个独立子工程（各自 CMakeLists.txt+sdkconfig），KittyBro 识别为 `ESP-IDF 工作区（多工程）`，子工程列为 profiles；构建用 `idf.py -C "<子工程>" build`，先初始化 ESP-IDF 环境；sidecar 从子工程 sdkconfig 推断目标（如 ESP32-S3）。
+
 ### 验证失败自动回派（自动 rework）
 
 - 验证员通过 `kittybro-agent verdict --outcome fail|inconclusive` 提交后，watcher 在 Verdict 被 Core 接受后会调用 `auto_rework_after_verdict`：在任务尚未人审接受、返工预算未耗尽且没有运行中的写 specialist 会话时，Core 自动向原实现成员派发返工任务（标题“自动返工 · …”，依据该 Verdict），并通知验证员与群聊。实现者完成后仍自动冻结并自动派发独立重新验证。

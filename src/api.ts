@@ -26,6 +26,8 @@ export const api = {
   listAgents: () => tauri().core.invoke<AgentProfile[]>("list_agents"),
   createPairingInvite: (workerName?: string, toolName?: string) =>
     tauri().core.invoke<PairingInvite>("create_pairing_invite", { workerName, toolName }),
+  pairingInviteStatus: (code: string) => tauri().core.invoke<Record<string, any>>("pairing_invite_status", { code }),
+  removeMember: (memberId: string) => tauri().core.invoke<Record<string, any>>("remove_member", { memberId }),
   listTeam: () => tauri().core.invoke<TeamView>("list_team"),
   updateMemberIdentity: (input: { memberId: string; displayName: string; avatarEmoji?: string | null; avatarDataUrl?: string | null; accent: string }) =>
     tauri().core.invoke<TeamMember>("update_member_identity", { input }),
@@ -48,6 +50,8 @@ export const api = {
   panelClose: (key: string) => tauri().core.invoke<void>("panel_close", { key }),
   runProjectCommand: (projectRoot: string, command: string) => tauri().core.invoke<Record<string, unknown>>("run_project_command", { projectRoot, command }),
   readProjectTextFile: (projectRoot: string, relativePath: string) => tauri().core.invoke<Record<string, unknown>>("read_project_text_file", { projectRoot, relativePath }),
+  memoryCall: (action: string, args?: Record<string, unknown>) => tauri().core.invoke<Record<string, any>>("memory_call", { action, args: args || {} }),
+  readProjectImage: (projectRoot: string, relativePath: string) => tauri().core.invoke<Record<string, any>>("read_project_image", { projectRoot, relativePath }),
   prepareWorktree: (taskId: string) => tauri().core.invoke<Task>("prepare_worktree", { taskId }),
   workspaceDiff: (taskId: string) => tauri().core.invoke<WorktreeDiff>("workspace_diff", { taskId }),
   discardWorktree: (taskId: string) => tauri().core.invoke<Task>("discard_worktree", { taskId }),
@@ -67,4 +71,10 @@ export const api = {
     tauri().core.invoke<AgentEvent[]>("list_events", { sessionId, afterSeq }),
   onEvents: (handler: (events: AgentEvent[]) => void) =>
     tauri().event.listen<AgentEvent[]>("kittybro://events", (event) => handler(event.payload)),
+  pickProjectFolder: () => tauri().core.invoke<string | null>("pick_project_folder"),
+  copyToClipboard: (text: string) => tauri().core.invoke<void>("copy_to_clipboard", { text }),
+  onProjectDrop: (handler: (paths: string[]) => void) =>
+    tauri().event.listen<string[]>("kittybro://project-drop", (event) => handler(event.payload)),
+  onProjectDrag: (handler: (active: boolean) => void) =>
+    tauri().event.listen<boolean>("kittybro://project-drag", (event) => handler(event.payload)),
 };

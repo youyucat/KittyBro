@@ -1,7 +1,7 @@
 {
   "name": "kittybro-ade",
   "productName": "KittyBro",
-  "version": "0.2.0-beta.1",
+  "version": "0.2.1-beta",
   "private": true,
   "type": "module",
   "scripts": {
@@ -13,6 +13,10 @@
     "test:core": "cargo test --manifest-path src-tauri/Cargo.toml"
   },
   "dependencies": {
+    "@fontsource/monocraft": "^6.0.0",
+    "@fontsource/unifont": "^6.0.0",
+    "motion": "^15.0.3",
+    "pixelarticons": "^2.4.2",
     "react": "^19.2.0",
     "react-dom": "^19.2.0"
   },

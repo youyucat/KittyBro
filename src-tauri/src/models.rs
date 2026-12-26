@@ -58,6 +58,8 @@ pub struct ProjectSnapshot {
     pub imported_tasks: Vec<ImportedTask>,
     pub imported_contracts: Vec<ImportedContract>,
     pub docs: Vec<String>,
+    #[serde(default)]
+    pub highlights: Vec<String>,
     pub skill_count: usize,
     pub warnings: Vec<String>,
     pub scanned_at: u64,

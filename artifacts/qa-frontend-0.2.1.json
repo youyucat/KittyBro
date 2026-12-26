@@ -1,0 +1,198 @@
+{
+  "startedAt": "2026-12-26T05:41:43.265Z",
+  "views": {
+    "office": {
+      "h1": [
+        "把工程师放进同一间实验室。"
+      ],
+      "buttons": 24,
+      "buttonsNoName": [],
+      "imgsNoAlt": 0,
+      "docOverflow": false,
+      "overflow": [
+        {
+          "tag": "DIV",
+          "cls": "pixel-logo",
+          "sw": 67,
+          "cw": 62
+        },
+        {
+          "tag": "SPAN",
+          "cls": "pixel-prop chip",
+          "sw": 26,
+          "cw": 21
+        }
+      ],
+      "viewport": [
+        1480,
+        940
+      ],
+      "fonts": {
+        "mono": true,
+        "cjk": true
+      },
+      "versionText": "",
+      "stations": 9,
+      "roster": 6,
+      "screenshotBytes": 223204
+    },
+    "workbench": {
+      "h1": [],
+      "buttons": 49,
+      "buttonsNoName": [],
+      "imgsNoAlt": 0,
+      "docOverflow": false,
+      "overflow": [
+        {
+          "tag": "DIV",
+          "cls": "side-tools",
+          "sw": 335,
+          "cw": 239
+        }
+      ],
+      "viewport": [
+        1480,
+        940
+      ],
+      "fonts": {
+        "mono": true,
+        "cjk": true
+      },
+      "versionText": " Local runtime | v0.2.1-beta",
+      "events": 13,
+      "actions": 21,
+      "screenshotBytes": 299370
+    },
+    "team": {
+      "h1": [
+        "招聘与应聘"
+      ],
+      "buttons": 33,
+      "buttonsNoName": [],
+      "imgsNoAlt": 0,
+      "docOverflow": false,
+      "overflow": [],
+      "viewport": [
+        1480,
+        940
+      ],
+      "fonts": {
+        "mono": true,
+        "cjk": true
+      },
+      "versionText": "",
+      "roleCards": 9,
+      "screenshotBytes": 380910
+    },
+    "inviteModal": {
+      "h1": [
+        "招聘与应聘"
+      ],
+      "buttons": 35,
+      "buttonsNoName": [
+        "<button class=\"icon-btn\"><svg class=\"icon\" aria-hidden=\"true\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" st"
+      ],
+      "imgsNoAlt": 0,
+      "docOverflow": false,
+      "overflow": [
+        {
+          "tag": "DIV",
+          "cls": "form-grid invite-fields",
+          "sw": 834,
+          "cw": 628
+        }
+      ],
+      "viewport": [
+        1480,
+        940
+      ],
+      "fonts": {
+        "mono": true,
+        "cjk": true
+      },
+      "versionText": "",
+      "title": "招聘已有 Agent",
+      "screenshotBytes": 166263
+    },
+    "memory": {
+      "h1": [
+        "gd32f407_ball_balance 工程吧"
+      ],
+      "buttons": 22,
+      "buttonsNoName": [],
+      "imgsNoAlt": 0,
+      "docOverflow": false,
+      "overflow": [],
+      "viewport": [
+        1480,
+        940
+      ],
+      "fonts": {
+        "mono": true,
+        "cjk": true
+      },
+      "versionText": "",
+      "threads": 1,
+      "screenshotBytes": 144645,
+      "detailOpened": true
+    },
+    "office1100": {
+      "h1": [
+        "把工程师放进同一间实验室。"
+      ],
+      "buttons": 24,
+      "buttonsNoName": [],
+      "imgsNoAlt": 0,
+      "docOverflow": false,
+      "overflow": [
+        {
+          "tag": "DIV",
+          "cls": "pixel-logo",
+          "sw": 67,
+          "cw": 62
+        },
+        {
+          "tag": "SPAN",
+          "cls": "pixel-prop chip",
+          "sw": 26,
+          "cw": 21
+        }
+      ],
+      "viewport": [
+        1100,
+        820
+      ],
+      "fonts": {
+        "mono": true,
+        "cjk": true
+      },
+      "versionText": "",
+      "stations": 9,
+      "screenshotBytes": 137169
+    }
+  },
+  "errors": [],
+  "checks": {
+    "officePause": true,
+    "reducedMotionAnimationName": "none",
+    "copy": {
+      "ok": true,
+      "toast": "已复制消息原文"
+    },
+    "quote": {
+      "ok": true,
+      "shown": true
+    },
+    "mention": {
+      "ok": true,
+      "count": 12,
+      "value": "@阿智 "
+    },
+    "forward": {
+      "ok": true,
+      "toast": "已转发到工程吧 · T-1a2b0dea5301"
+    },
+    "inviteClose": true
+  },
+  "finishedAt": "2026-12-26T05:41:56.820Z"
+}
